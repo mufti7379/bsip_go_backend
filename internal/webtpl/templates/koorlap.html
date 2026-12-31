@@ -1,0 +1,141 @@
+{{template "admin_header" .}}
+{{template "admin_topbar" .}}
+{{template "admin_sidebar" .}}
+
+<div class="main-content">
+    <div class="page-content">
+        <div class="container-fluid">
+            <div class="row">
+                <div class="col-12">
+                    <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+                        <h4 class="mb-sm-0">{{.title}}</h4>
+                        <ol class="breadcrumb m-0"><li class="breadcrumb-item active">{{.title}}</li></ol>
+                    </div>
+                </div>
+            </div>
+
+            {{if .can_mutate}}
+            <div class="row mb-3">
+                <div class="col-12 d-flex gap-2 flex-wrap">
+                    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalKoorlap" onclick="resetKoorlap()">
+                        <i class="ri-user-add-line align-middle me-1"></i> Tambah Koorlap
+                    </button>
+                    <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalImportKoorlap">
+                        <i class="ri-file-excel-2-line align-middle me-1"></i> Import Excel
+                    </button>
+                </div>
+            </div>
+            {{end}}
+
+            {{if .flash_message}}<div class="alert alert-success alert-dismissible fade show"><i class="ri-checkbox-circle-line me-2"></i>{{.flash_message}}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>{{end}}
+            {{if .flash_error}}<div class="alert alert-danger alert-dismissible fade show"><i class="ri-error-warning-line me-2"></i>{{.flash_error}}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>{{end}}
+
+            <div class="card">
+                <div class="card-body">
+                    <h4 class="card-title mb-4">Daftar Koordinator Lapangan</h4>
+                    <div class="table-responsive">
+                        <table id="datatable-koorlap" class="table table-hover table-centered dt-responsive nowrap" style="width:100%;">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="text-center" style="width:50px;">No</th>
+                                    <th>Nama Korlap</th>
+                                    <th>Kecamatan</th>
+                                    <th>Kelurahan</th>
+                                    {{if .can_mutate}}<th class="text-center">Aksi</th>{{end}}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {{range $i, $row := .koorlap}}
+                                <tr>
+                                    <td class="text-center">{{inc $i}}</td>
+                                    <td class="fw-semibold">{{$row.NamaKorlap}}</td>
+                                    <td>{{$row.NamaKecamatan}}</td>
+                                    <td>{{$row.NamaKelurahan}}</td>
+                                    {{if $.can_mutate}}
+                                    <td class="text-center">
+                                        <button type="button" onclick="editKoorlap({{$row.ID}})" class="btn btn-outline-warning btn-sm"><i class="ri-pencil-line"></i></button>
+                                        <form action="/manage/pengguna/koorlap/delete/{{$row.ID}}" method="post" style="display:inline;" onsubmit="return confirm('Apakah Anda yakin?')">
+                                            <input type="hidden" name="etos_csrf_token" value="{{$.csrf_token}}">
+                                            <button type="submit" class="btn btn-outline-danger btn-sm"><i class="ri-delete-bin-line"></i></button>
+                                        </form>
+                                    </td>
+                                    {{end}}
+                                </tr>
+                                {{end}}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {{template "admin_footer" .}}
+</div>
+</div>
+
+<div class="modal fade" id="modalKoorlap" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title" id="koorlapTitle">Tambah Koorlap</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <form action="/manage/pengguna/koorlap/save" method="POST" id="formKoorlap">
+                <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+                <input type="hidden" name="id" id="koorlap_id">
+                <div class="modal-body">
+                    <div class="mb-3"><label class="form-label">Nama Korlap *</label><input type="text" name="nama_korlap" id="koorlap_nama" class="form-control" required></div>
+                    <div class="mb-3">
+                        <label class="form-label">Kecamatan *</label>
+                        <select name="id_korwil" id="koorlap_korwil" class="form-select" required>
+                            <option value="">-- Pilih Kecamatan --</option>
+                            {{range .list_korwil}}<option value="{{.ID}}">{{.NamaKecamatan}}</option>{{end}}
+                        </select>
+                    </div>
+                    <div class="mb-3"><label class="form-label">Kelurahan *</label><input type="text" name="nama_kelurahan" id="koorlap_kelurahan" class="form-control" required></div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-primary">Simpan</button></div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modalImportKoorlap" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Import Data Koorlap</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <form action="/manage/import/koorlap" method="POST" enctype="multipart/form-data">
+                <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+                <div class="modal-body">
+                    <a href="/manage/import/template/koorlap" class="btn btn-outline-success btn-sm mb-3"><i class="ri-download-line me-1"></i>Unduh Template Excel Koorlap</a>
+                    <input type="file" name="file_excel" class="form-control" accept=".xlsx,.xls,.csv" required>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-success">Import</button></div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{{template "admin_scripts" .}}
+<script>
+function resetKoorlap() {
+    document.getElementById('koorlapTitle').textContent = 'Tambah Koorlap';
+    document.getElementById('formKoorlap').reset();
+    document.getElementById('koorlap_id').value = '';
+}
+function editKoorlap(id) {
+    fetch('/manage/pengguna/koorlap/get/' + id, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(r => r.json()).then(d => {
+            if (!d) return;
+            document.getElementById('koorlapTitle').textContent = 'Edit Koorlap';
+            document.getElementById('koorlap_id').value = d.id || '';
+            document.getElementById('koorlap_nama').value = d.nama_korlap || '';
+            document.getElementById('koorlap_korwil').value = d.id_korwil || '';
+            document.getElementById('koorlap_kelurahan').value = d.nama_kelurahan || '';
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('modalKoorlap')).show();
+        });
+}
+$(document).ready(function () {
+    var dt = $('#datatable-koorlap').DataTable({ responsive: true, autoWidth: false, pageLength: 25, language: { search: '', searchPlaceholder: 'Cari koorlap...', paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' } } });
+    if (typeof attachPageJump === 'function') attachPageJump(dt);
+});
+</script>
+</body>
+</html>

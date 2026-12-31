@@ -37,6 +37,7 @@ type Dependencies struct {
 	// Web handlers
 	WebRenderer             *webtpl.Renderer
 	Storage                 storage.Service
+	MasterRepo              repository.MasterRepository
 	Metrics                 *middleware.MetricsRegistry
 	WebAuth                 *webHandler.AuthHandler
 	WebProfile              *webHandler.ProfileHandler
@@ -73,7 +74,7 @@ func New(d Dependencies) *gin.Engine {
 	r.Use(gin.Recovery())
 	r.Use(middleware.ObservabilityWithMetrics(metricsReg))
 	r.Use(middleware.CSRF(d.Cfg.CookieSec))
-	r.Use(webtpl.Attach(tplRenderer, d.RBACRepo, d.Storage))
+	r.Use(webtpl.Attach(tplRenderer, d.RBACRepo, d.Storage, d.MasterRepo))
 
 	// Static assets (/assets/* from CI4 theme & /uploads/* for local storage fallback)
 	if d.Cfg != nil && d.Cfg.PublicAssetsDir != "" {

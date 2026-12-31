@@ -53,6 +53,41 @@
 </div>
 </div><!-- /#layout-wrapper -->
 
+<!-- Modal Import Penyetoran Excel (gaya CI4 totalpenyetoran) -->
+<div class="modal fade" id="modalImportPenyetoran" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="POST" action="/manage/import/penyetoran" enctype="multipart/form-data" class="modal-content">
+            <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="ri-file-excel-2-line text-success me-1"></i> Import Excel Penyetoran</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted">Unduh template workbook 9-sheet resmi BSIP sebelum mengunggah data penyetoran.</p>
+                <a href="/manage/import/template/penyetoran" class="btn btn-outline-success btn-sm mb-3"><i class="ri-download-line me-1"></i>Unduh Template Penyetoran (.xlsx)</a>
+                <input type="file" name="file_excel" class="form-control" accept=".xlsx,.xls,.csv" required>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-success">Import Data</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Detail Penyetoran -->
+<div class="modal fade" id="modalDetailPenyetoran" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="detailPenyetoranTitle">Detail Penyetoran</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="detailPenyetoranBody">Memuat detail...</div>
+        </div>
+    </div>
+</div>
+
 <!-- Modal Progress Export PDF Asinkron (gaya CI4 partials/pdf_export_modal) -->
 <div class="modal fade" id="pdfExportModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -77,6 +112,7 @@
 <script>
 (function () {
     const DATA = {{.payload_json}};
+    const WILAYAH = {{toJSON .wilayah_options}} || [];
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || "";
     const root = document.getElementById("workspace-content");
     const summaryRow = document.getElementById("summary-cards-row");
@@ -276,7 +312,14 @@
                 }
                 cols.push(
                     { title: "Nasabah Setor", data: "nasabah_setor", className: "text-center", defaultContent: "0" },
-                    { title: "Status", data: "is_online", orderable: false, className: "text-center", render: d => d ? '<span class="badge bg-success">Aktif</span>' : '<span class="badge bg-secondary">Offline</span>' }
+                    { title: "Status", data: "is_online", orderable: false, className: "text-center", render: d => d ? '<span class="badge bg-success">Aktif</span>' : '<span class="badge bg-secondary">Offline</span>' },
+                    { title: "Aksi", data: "id", orderable: false, className: "text-center text-nowrap", render: d => {
+                        var h = `<button type="button" class="btn btn-outline-info btn-sm btn-detail-penyetoran" data-id="${esc(d)}" title="Detail"><i class="ri-eye-line"></i></button>`;
+                        if (DATA.is_superadmin) {
+                            h += ` <button type="button" class="btn btn-outline-danger btn-sm btn-del-penyetoran" data-id="${esc(d)}" title="Hapus"><i class="ri-delete-bin-line"></i></button>`;
+                        }
+                        return h;
+                    }}
                 );
                 return cols;
             })()
@@ -377,21 +420,23 @@
         root.innerHTML = `
             <div class="row mb-3 align-items-end g-2">
                 ${spec.showWilayah ? `
-                    <div class="col-md-2"><label class="form-label font-size-13 text-muted">Kecamatan:</label><input id="f-kec" type="text" class="form-control form-control-sm" placeholder="Semua Kecamatan"></div>
-                    <div class="col-md-2"><label class="form-label font-size-13 text-muted">Kelurahan:</label><input id="f-kel" type="text" class="form-control form-control-sm" placeholder="Semua Kelurahan"></div>
-                    <div class="col-md-1"><label class="form-label font-size-13 text-muted">RW:</label><input id="f-rw" type="text" class="form-control form-control-sm" placeholder="RW"></div>
+                    <div class="col-md-2"><label class="form-label font-size-13 text-muted">Kecamatan:</label><select id="f-kec" class="form-select form-select-sm"><option value="">-- Semua Kecamatan --</option></select></div>
+                    <div class="col-md-2"><label class="form-label font-size-13 text-muted">Kelurahan:</label><select id="f-kel" class="form-select form-select-sm"><option value="">-- Semua Kelurahan --</option></select></div>
+                    <div class="col-md-2"><label class="form-label font-size-13 text-muted">RW:</label><select id="f-rw" class="form-select form-select-sm"><option value="">-- Semua RW --</option></select></div>
+                    <div class="col-md-2"><label class="form-label font-size-13 text-muted">Nama BSU:</label><select id="f-bsu" class="form-select form-select-sm"><option value="">-- Semua BSU --</option></select></div>
                 ` : ''}
                 ${spec.showStatus ? `
                     <div class="col-md-2"><label class="form-label font-size-13 text-muted">Status:</label>
-                        <select id="f-status" class="form-select form-select-sm"><option value="">Semua Status</option><option value="1">Aktif</option><option value="0">Tidak Aktif</option></select>
+                        <select id="f-status" class="form-select form-select-sm"><option value="">-- Semua Status --</option><option value="1">Aktif</option><option value="0">Tidak Aktif</option></select>
                     </div>
                 ` : ''}
                 <div class="col-md-2"><label class="form-label font-size-13 text-muted">Dari Tanggal:</label><input id="f-min" type="date" class="form-control form-control-sm"></div>
                 <div class="col-md-2"><label class="form-label font-size-13 text-muted">Sampai Tanggal:</label><input id="f-max" type="date" class="form-control form-control-sm"></div>
-                <div class="col-md-3 d-flex gap-1">
+                <div class="col-md-4 d-flex gap-1 flex-wrap">
                     <button type="button" id="btn-filter" class="btn btn-primary btn-sm" title="Filter"><i class="ri-filter-line me-1"></i>Filter</button>
                     <button type="button" id="btn-reset" class="btn btn-light btn-sm" title="Reset"><i class="ri-refresh-line"></i></button>
                     ${spec.pdf ? '<button type="button" id="btn-pdf" class="btn btn-danger btn-sm"><i class="ri-file-pdf-line me-1"></i>Export PDF</button>' : ''}
+                    ${(v === 'admin/totalpenyetoran' && DATA.can_import) ? '<button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalImportPenyetoran"><i class="ri-file-excel-2-line me-1"></i>Import Excel</button>' : ''}
                 </div>
             </div>
             <div class="table-responsive">
@@ -400,6 +445,30 @@
                     <tbody></tbody>
                 </table>
             </div>`;
+
+        // Populate cascading Kecamatan -> Kelurahan -> RW -> BSU dropdowns (gaya CI4)
+        if (spec.showWilayah && Array.isArray(WILAYAH)) {
+            const fKec = document.getElementById('f-kec');
+            const fKel = document.getElementById('f-kel');
+            const fRw  = document.getElementById('f-rw');
+            const fBsu = document.getElementById('f-bsu');
+            const uniq = arr => Array.from(new Set(arr.filter(Boolean))).sort();
+
+            uniq(WILAYAH.map(x => x.kecamatan)).forEach(k => { fKec.innerHTML += `<option value="${esc(k)}">${esc(k)}</option>`; });
+            function refreshDropdowns() {
+                const kv = fKec.value, lv = fKel.value, rv = fRw.value, bv = fBsu.value;
+                const byK = WILAYAH.filter(x => !kv || x.kecamatan === kv);
+                fKel.innerHTML = '<option value="">-- Semua Kelurahan --</option>' + uniq(byK.map(x => x.kelurahan)).map(v => `<option value="${esc(v)}" ${v===lv?'selected':''}>${esc(v)}</option>`).join('');
+                const byL = byK.filter(x => !fKel.value || x.kelurahan === fKel.value);
+                fRw.innerHTML = '<option value="">-- Semua RW --</option>' + uniq(byL.map(x => x.rw)).map(v => `<option value="${esc(v)}" ${v===rv?'selected':''}>${esc(v)}</option>`).join('');
+                const byR = byL.filter(x => !fRw.value || x.rw === fRw.value);
+                fBsu.innerHTML = '<option value="">-- Semua BSU --</option>' + byR.map(x => `<option value="${x.id}" ${String(x.id)===bv?'selected':''}>${esc(x.nama_bsu)}</option>`).join('');
+            }
+            refreshDropdowns();
+            fKec.addEventListener('change', () => { fKel.value=''; fRw.value=''; fBsu.value=''; refreshDropdowns(); });
+            fKel.addEventListener('change', () => { fRw.value=''; fBsu.value=''; refreshDropdowns(); });
+            fRw.addEventListener('change', () => { fBsu.value=''; refreshDropdowns(); });
+        }
 
         function parseIDNum(str) {
             if (typeof str === 'number') return str;
@@ -426,6 +495,7 @@
                         d.kecamatan = document.getElementById('f-kec')?.value || '';
                         d.kelurahan = document.getElementById('f-kel')?.value || '';
                         d.rw = document.getElementById('f-rw')?.value || '';
+                        d.id_bsu = document.getElementById('f-bsu')?.value || '';
                         d.status = document.getElementById('f-status')?.value || '';
                     },
                     dataSrc: function (json) {
@@ -472,9 +542,37 @@
 
             document.getElementById('btn-filter').onclick = () => dt.ajax.reload();
             document.getElementById('btn-reset').onclick = () => {
-                ['f-min','f-max','f-kec','f-kel','f-rw','f-status'].forEach(id => { var el = document.getElementById(id); if (el) el.value = ''; });
+                ['f-min','f-max','f-kec','f-kel','f-rw','f-bsu','f-status'].forEach(id => { var el = document.getElementById(id); if (el) el.value = ''; });
                 dt.search('').ajax.reload();
             };
+
+            $(document).on('click', '.btn-detail-penyetoran', function () {
+                var id = this.dataset.id;
+                document.getElementById('detailPenyetoranTitle').textContent = 'Detail Penyetoran #' + id;
+                document.getElementById('detailPenyetoranBody').innerHTML = 'Memuat detail...';
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('modalDetailPenyetoran')).show();
+                fetch('/dashboard/laporan/detail_penyetoran/' + id, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                    .then(r => r.json()).then(res => {
+                        var h = res.induk || {};
+                        var dets = res.detail || [];
+                        var rowsHtml = dets.map((x, idx) => `<tr><td class="text-center">${idx+1}</td><td>${esc(x.nama_sampah)}</td><td>${esc(x.jenis_sampah)}</td><td class="text-end">${fmtNum(x.berat,2)} Kg</td><td class="text-end">Rp ${fmtNum(x.harga_saat_ini,0)}</td><td class="text-end fw-semibold">Rp ${fmtNum(x.subtotal_harga,0)}</td></tr>`).join('');
+                        document.getElementById('detailPenyetoranBody').innerHTML = `
+                            <div class="mb-3 small"><strong>BSU:</strong> ${esc(h.nama_bsu)} | <strong>Lapak:</strong> ${esc(h.nama_lapak || '-')} | <strong>Tanggal:</strong> ${esc(h.tgl_penimbangan)} | <strong>Total:</strong> ${fmtNum(h.total_berat_all,2)} Kg / Rp ${fmtNum(h.total_tabungan_all,0)}</div>
+                            ${res.bukti_url ? `<div class="mb-3 text-center"><img src="${esc(res.bukti_url)}" class="img-fluid rounded border" style="max-height:240px;"></div>` : ''}
+                            <div class="table-responsive"><table class="table table-sm table-bordered"><thead class="table-light"><tr><th>No</th><th>Nama Sampah</th><th>Jenis</th><th class="text-end">Berat</th><th class="text-end">Harga/Kg</th><th class="text-end">Subtotal</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="6" class="text-center text-muted">Tidak ada rincian item.</td></tr>'}</tbody></table></div>`;
+                    });
+            });
+
+            $(document).on('click', '.btn-del-penyetoran', function () {
+                var id = this.dataset.id;
+                if (!confirm('Hapus permanen data penyetoran #' + id + '?')) return;
+                fetch('/dashboard/laporan/delete_penyetoran/' + id, {
+                    method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }
+                }).then(r => r.json()).then(j => {
+                    if (window.showToast) window.showToast(j.status ? 'success' : 'error', j.message || 'Selesai');
+                    dt.ajax.reload(null, false);
+                });
+            });
         }
         if (spec.pdf) {
             document.getElementById('btn-pdf').onclick = () => startAsyncPdf(

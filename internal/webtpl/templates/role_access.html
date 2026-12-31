@@ -1,0 +1,47 @@
+{{template "admin_header" .}}
+{{template "admin_topbar" .}}
+{{template "admin_sidebar" .}}
+
+<div class="main-content">
+    <div class="page-content">
+        <div class="container-fluid">
+            <div class="row mb-3">
+                <div class="col-12">
+                    <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+                        <h4 class="mb-sm-0">Role Access: {{if .role}}{{.role.Role}}{{end}}</h4>
+                        <a href="/system/role" class="btn btn-light btn-sm"><i class="ri-arrow-left-line me-1"></i>Kembali ke Role</a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row g-3">
+                {{$roleID := 0}}{{if .role}}{{$roleID = .role.ID}}{{end}}
+                {{range .menuAccess}}
+                <div class="col-md-6">
+                    <div class="card shadow-sm mb-0">
+                        <div class="card-header bg-light d-flex justify-content-between align-items-center">
+                            <strong>{{.Menu}}</strong>
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input menu-access" type="checkbox" data-role="{{$roleID}}" data-menu="{{.ID}}">
+                            </div>
+                        </div>
+                        <div class="card-body py-2">
+                            {{range .SubmenuTree}}
+                            <div class="form-check py-1 d-flex justify-content-between align-items-center">
+                                <label class="form-check-label">{{.Title}} <small class="text-muted">({{.URL}})</small></label>
+                                <input class="form-check-input submenu-access" type="checkbox" data-role="{{$roleID}}" data-submenu="{{.ID}}">
+                            </div>
+                            {{end}}
+                        </div>
+                    </div>
+                </div>
+                {{end}}
+            </div>
+        </div>
+    </div>
+    {{template "admin_footer" .}}
+</div>
+</div>
+{{template "admin_scripts" .}}
+</body>
+</html>

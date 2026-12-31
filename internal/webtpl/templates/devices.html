@@ -1,0 +1,75 @@
+{{template "admin_header" .}}
+{{template "admin_topbar" .}}
+{{template "admin_sidebar" .}}
+
+<div class="main-content">
+    <div class="page-content">
+        <div class="container-fluid">
+            <div class="row mb-3">
+                <div class="col-12">
+                    <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+                        <h4 class="mb-sm-0">Kelola Perangkat</h4>
+                        <ol class="breadcrumb m-0">
+                            <li class="breadcrumb-item"><a href="/profile">Profil Saya</a></li>
+                            <li class="breadcrumb-item active">Kelola Perangkat</li>
+                        </ol>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-body">
+                    <p class="text-muted mb-3">Maksimal <strong>{{.maxDevices}} perangkat</strong> dapat login secara bersamaan. Anda dapat mengeluarkan sesi perangkat lain di bawah ini.</p>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Perangkat</th>
+                                    <th>IP Address</th>
+                                    <th>Aktivitas Terakhir</th>
+                                    <th>Status</th>
+                                    <th class="text-center">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {{range .sesiPerangkat}}
+                                <tr>
+                                    <td class="fw-semibold"><i class="ri-computer-line me-1 text-primary"></i>{{.DeviceLabel}}</td>
+                                    <td>{{.IPAddress}}</td>
+                                    <td>{{.LastActivity.Format "02/01/2006 15:04"}}</td>
+                                    <td>{{if .IsCurrent}}<span class="badge bg-success">Perangkat Ini</span>{{else}}<span class="badge bg-secondary">Aktif</span>{{end}}</td>
+                                    <td class="text-center">
+                                        {{if .IsCurrent}}<span class="text-muted small">—</span>
+                                        {{else}}<button type="button" class="btn btn-outline-danger btn-sm btn-revoke-dev" data-id="{{.ID}}"><i class="ri-logout-box-r-line me-1"></i>Logout</button>{{end}}
+                                    </td>
+                                </tr>
+                                {{else}}
+                                <tr><td colspan="5" class="text-center text-muted py-4">Tidak ada sesi perangkat aktif.</td></tr>
+                                {{end}}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {{template "admin_footer" .}}
+</div>
+</div>
+{{template "admin_scripts" .}}
+<script>
+document.querySelectorAll('.btn-revoke-dev').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        if (!confirm('Logout perangkat ini?')) return;
+        fetch('/profile/devices/revoke/' + btn.dataset.id, {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': '{{.csrf_token}}' }
+        }).then(r => r.json()).then(j => {
+            if (window.showToast) window.showToast(j.success ? 'success' : 'error', j.message);
+            if (j.success) location.reload();
+        });
+    });
+});
+</script>
+</body>
+</html>

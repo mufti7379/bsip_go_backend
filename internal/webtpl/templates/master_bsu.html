@@ -1,0 +1,287 @@
+{{template "admin_header" .}}
+{{template "admin_topbar" .}}
+{{template "admin_sidebar" .}}
+
+<div class="main-content">
+    <div class="page-content">
+        <div class="container-fluid">
+            <div class="row">
+                <div class="col-12">
+                    <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+                        <h4 class="mb-sm-0">{{.title}}</h4>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-12 d-flex gap-2 flex-wrap">
+                    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalBsu" onclick="resetFormBsu()">
+                        <i class="ri-add-line align-middle me-1"></i> Tambah BSU
+                    </button>
+                    <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalImportBsu">
+                        <i class="ri-file-excel-2-line align-middle me-1"></i> Import Excel
+                    </button>
+                    <a href="/dashboard/peta" class="btn btn-info text-white">
+                        <i class="ri-map-pin-2-line align-middle me-1"></i> Lihat Peta BSU
+                    </a>
+                </div>
+            </div>
+
+            {{if .flash_message}}
+            <div class="alert alert-success alert-dismissible fade show">
+                <i class="ri-checkbox-circle-line me-2"></i>{{.flash_message}}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+            {{end}}
+            {{if .flash_error}}
+            <div class="alert alert-danger alert-dismissible fade show">
+                <i class="ri-error-warning-line me-2"></i>{{.flash_error}}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+            {{end}}
+
+            <div class="row">
+                <div class="col-xl-12">
+                    <div class="card">
+                        <div class="card-body">
+                            <!-- FILTER WILAYAH -->
+                            <div class="row mb-3 align-items-end g-2">
+                                <div class="col-md-3">
+                                    <label class="form-label font-size-13 text-muted">Kecamatan:</label>
+                                    <select id="filter-kecamatan" class="form-select form-select-sm">
+                                        <option value="">-- Semua Kecamatan --</option>
+                                        {{range .kecamatanList}}<option value="{{.}}">{{.}}</option>{{end}}
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label font-size-13 text-muted">Kelurahan:</label>
+                                    <select id="filter-kelurahan" class="form-select form-select-sm">
+                                        <option value="">-- Semua Kelurahan --</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label font-size-13 text-muted">RW:</label>
+                                    <select id="filter-rw" class="form-select form-select-sm">
+                                        <option value="">-- Semua RW --</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3 d-flex gap-1">
+                                    <button type="button" id="btn-filter" class="btn btn-primary btn-sm"><i class="ri-filter-line me-1"></i>Filter</button>
+                                    <button type="button" id="btn-reset-filter" class="btn btn-light btn-sm"><i class="ri-refresh-line me-1"></i>Reset</button>
+                                </div>
+                            </div>
+
+                            <div class="table-responsive">
+                                <table id="datatable-bsu" class="table table-hover table-centered dt-responsive nowrap" style="width: 100%;">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>No</th>
+                                            <th>Nama BSU</th>
+                                            <th>SK</th>
+                                            <th>Nama PIC</th>
+                                            <th>Alamat</th>
+                                            <th class="text-center">Status</th>
+                                            <th class="text-center">Lokasi</th>
+                                            <th>Total Penimbangan</th>
+                                            <th class="text-center">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {{range $i, $row := .bsu}}
+                                        <tr data-kecamatan="{{$row.NamaKecamatan}}" data-kelurahan="{{$row.NamaKelurahan}}" data-rw="{{$row.NamaRW}}">
+                                            <td>{{inc $i}}</td>
+                                            <td class="fw-semibold">{{$row.NamaBSU}}</td>
+                                            <td>{{if $row.SK}}{{$row.SK}}{{else}}-{{end}}</td>
+                                            <td>{{$row.NamaPIC}}</td>
+                                            <td>{{$row.Alamat}}</td>
+                                            <td class="text-center">
+                                                {{if eq $row.IsActive 1}}<span class="badge bg-success">Aktif</span>{{else}}<span class="badge bg-secondary">Non-aktif</span>{{end}}
+                                            </td>
+                                            <td class="text-center">
+                                                {{if and $row.Latitude $row.Longitude}}
+                                                    <a href="/dashboard/peta" title="{{$row.Latitude}}, {{$row.Longitude}}" class="text-success"><i class="ri-map-pin-2-fill fs-5"></i></a>
+                                                {{else}}
+                                                    <span class="text-muted" title="Koordinat belum diatur"><i class="ri-map-pin-line fs-5"></i></span>
+                                                {{end}}
+                                            </td>
+                                            <td><strong>{{fmtID $row.TotalPenimbangan 2}} Kg</strong></td>
+                                            <td class="text-center text-nowrap">
+                                                <button type="button" onclick="editBsu({{$row.ID}})" class="btn btn-outline-warning btn-sm" title="Edit"><i class="ri-pencil-line"></i></button>
+                                                {{if eq $row.IsActive 1}}
+                                                <form action="/manage/bsu/deactivate/{{$row.ID}}" method="post" style="display:inline;" onsubmit="return confirm('Yakin ingin menonaktifkan BSU ini?')">
+                                                    <input type="hidden" name="etos_csrf_token" value="{{$.csrf_token}}">
+                                                    <button type="submit" class="btn btn-outline-secondary btn-sm" title="Non-aktifkan"><i class="ri-forbid-line"></i></button>
+                                                </form>
+                                                {{else}}
+                                                <form action="/manage/bsu/activate/{{$row.ID}}" method="post" style="display:inline;" onsubmit="return confirm('Aktifkan kembali BSU ini?')">
+                                                    <input type="hidden" name="etos_csrf_token" value="{{$.csrf_token}}">
+                                                    <button type="submit" class="btn btn-outline-success btn-sm" title="Aktifkan kembali"><i class="ri-check-line"></i></button>
+                                                </form>
+                                                {{end}}
+                                                <form action="/manage/bsu/delete/{{$row.ID}}" method="post" style="display:inline;" onsubmit="return confirm('Hapus BSU {{$row.NamaBSU}} secara permanen?')">
+                                                    <input type="hidden" name="etos_csrf_token" value="{{$.csrf_token}}">
+                                                    <button type="submit" class="btn btn-outline-danger btn-sm" title="Hapus Permanen"><i class="ri-delete-bin-line"></i></button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                        {{end}}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {{template "admin_footer" .}}
+</div>
+</div>
+
+<!-- MODAL TAMBAH / EDIT BSU -->
+<div class="modal fade" id="modalBsu" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalBsuTitle">Tambah BSU</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form action="/manage/bsu/save" method="POST" id="formBsu">
+                <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+                <input type="hidden" name="id" id="bsu_id">
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6"><label class="form-label">Nama BSU *</label><input type="text" name="nama_bsu" id="bsu_nama" class="form-control" required></div>
+                        <div class="col-md-6"><label class="form-label">No. SK</label><input type="text" name="sk" id="bsu_sk" class="form-control"></div>
+                        <div class="col-md-6"><label class="form-label">Email BSU *</label><input type="email" name="email_bsu" id="bsu_email" class="form-control" required></div>
+                        <div class="col-md-6"><label class="form-label">Nama PIC *</label><input type="text" name="nama_pic" id="bsu_pic" class="form-control" required></div>
+                        <div class="col-md-4">
+                            <label class="form-label">Kecamatan</label>
+                            <select id="bsu_kecamatan" class="form-select"><option value="">-- Pilih Kecamatan --</option>{{range .kecamatanList}}<option value="{{.}}">{{.}}</option>{{end}}</select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Kelurahan</label>
+                            <select id="bsu_kelurahan" class="form-select"><option value="">-- Pilih Kelurahan --</option></select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Korlap</label>
+                            <select name="id_korlap" id="bsu_korlap" class="form-select"><option value="">-- Pilih Korlap --</option></select>
+                        </div>
+                        <div class="col-md-4"><label class="form-label">RW</label><input type="text" name="nama_rw" id="bsu_rw" class="form-control" placeholder="001"></div>
+                        <div class="col-md-4"><label class="form-label">Jumlah Nasabah</label><input type="number" name="jumlah_nasabah" id="bsu_nasabah" class="form-control" min="0" value="0"></div>
+                        <div class="col-md-2"><label class="form-label">Jam Buka</label><input type="time" name="jam_buka" id="bsu_jam_buka" class="form-control"></div>
+                        <div class="col-md-2"><label class="form-label">Jam Tutup</label><input type="time" name="jam_tutup" id="bsu_jam_tutup" class="form-control"></div>
+                        <div class="col-md-6"><label class="form-label">Latitude</label><input type="text" name="latitude" id="bsu_lat" class="form-control" placeholder="-6.2349"></div>
+                        <div class="col-md-6"><label class="form-label">Longitude</label><input type="text" name="longitude" id="bsu_lng" class="form-control" placeholder="106.9896"></div>
+                        <div class="col-12"><label class="form-label">Alamat</label><textarea name="alamat" id="bsu_alamat" class="form-control" rows="2"></textarea></div>
+                        <div class="col-md-6"><label class="form-label">Password (kosongkan jika tidak ganti)</label><input type="password" name="password" id="bsu_pw" class="form-control" minlength="8"></div>
+                        <div class="col-md-6"><label class="form-label">Konfirmasi Password</label><input type="password" name="confirm_password" id="bsu_pw2" class="form-control" minlength="8"></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary">Simpan BSU</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL IMPORT EXCEL BSU -->
+<div class="modal fade" id="modalImportBsu" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Import Data BSU (Excel)</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form action="/manage/import/bsu" method="POST" enctype="multipart/form-data">
+                <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+                <div class="modal-body">
+                    <p class="small text-muted">Unduh template Excel resmi sebelum mengunggah data BSU.</p>
+                    <a href="/manage/import/template/bsu" class="btn btn-outline-success btn-sm mb-3"><i class="ri-download-line me-1"></i>Unduh Template Excel BSU</a>
+                    <input type="file" name="file_excel" class="form-control" accept=".xlsx,.xls,.csv" required>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-success">Import Sekarang</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{{template "admin_scripts" .}}
+<script>
+function resetFormBsu() {
+    document.getElementById('modalBsuTitle').textContent = 'Tambah BSU';
+    document.getElementById('formBsu').reset();
+    document.getElementById('bsu_id').value = '';
+}
+function editBsu(id) {
+    fetch('/manage/bsu/get/' + id, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(r => r.json())
+        .then(d => {
+            if (!d) return;
+            document.getElementById('modalBsuTitle').textContent = 'Edit BSU';
+            document.getElementById('bsu_id').value = d.id || '';
+            document.getElementById('bsu_nama').value = d.nama_bsu || '';
+            document.getElementById('bsu_sk').value = d.sk || '';
+            document.getElementById('bsu_email').value = d.email_bsu || '';
+            document.getElementById('bsu_pic').value = d.nama_pic || '';
+            document.getElementById('bsu_rw').value = d.nama_rw || '';
+            document.getElementById('bsu_nasabah').value = d.jumlah_nasabah || 0;
+            document.getElementById('bsu_lat').value = d.latitude || '';
+            document.getElementById('bsu_lng').value = d.longitude || '';
+            document.getElementById('bsu_alamat').value = d.alamat || '';
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('modalBsu')).show();
+        });
+}
+document.getElementById('bsu_kecamatan').addEventListener('change', function () {
+    fetch('/manage/bsu/get_kelurahan?kecamatan=' + encodeURIComponent(this.value), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(r => r.json()).then(rows => {
+            var el = document.getElementById('bsu_kelurahan');
+            el.innerHTML = '<option value="">-- Pilih Kelurahan --</option>';
+            (rows || []).forEach(x => { var v = x.nama_kelurahan || x; el.innerHTML += '<option value="' + v + '">' + v + '</option>'; });
+        });
+});
+document.getElementById('bsu_kelurahan').addEventListener('change', function () {
+    var kec = document.getElementById('bsu_kecamatan').value;
+    fetch('/manage/bsu/get_korlap?kecamatan=' + encodeURIComponent(kec) + '&kelurahan=' + encodeURIComponent(this.value), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(r => r.json()).then(rows => {
+            var el = document.getElementById('bsu_korlap');
+            el.innerHTML = '<option value="">-- Pilih Korlap --</option>';
+            (rows || []).forEach(x => { el.innerHTML += '<option value="' + x.id + '">' + x.nama_korlap + '</option>'; });
+        });
+});
+$(document).ready(function () {
+    var dt = $('#datatable-bsu').DataTable({
+        responsive: true, autoWidth: false, pageLength: 25,
+        lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
+        language: { search: '', searchPlaceholder: 'Cari BSU...', lengthMenu: 'Tampilkan _MENU_', info: 'Menampilkan _START_–_END_ dari _TOTAL_', paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' } }
+    });
+    if (typeof attachPageJump === 'function') attachPageJump(dt);
+    $('#btn-filter').on('click', function () {
+        var kec = $('#filter-kecamatan').val().toLowerCase();
+        var kel = $('#filter-kelurahan').val().toLowerCase();
+        var rw  = $('#filter-rw').val().toLowerCase();
+        $.fn.dataTable.ext.search.pop();
+        $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
+            var tr = dt.row(dataIndex).node();
+            if (!tr) return true;
+            var rk = ($(tr).data('kecamatan') || '').toString().toLowerCase();
+            var rl = ($(tr).data('kelurahan') || '').toString().toLowerCase();
+            var rr = ($(tr).data('rw') || '').toString().toLowerCase();
+            return (!kec || rk === kec) && (!kel || rl === kel) && (!rw || rr === rw);
+        });
+        dt.draw();
+    });
+    $('#btn-reset-filter').on('click', function () {
+        $('#filter-kecamatan,#filter-kelurahan,#filter-rw').val('');
+        $.fn.dataTable.ext.search = [];
+        dt.search('').draw();
+    });
+});
+</script>
+</body>
+</html>

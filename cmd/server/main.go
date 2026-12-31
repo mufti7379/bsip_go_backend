@@ -97,6 +97,7 @@ func main() {
 		MobileLaporan:           apiHandler.NewLaporanHandler(laporanSvc),
 		WebRenderer:             tplRenderer,
 		Storage:                 hybridStore,
+		MasterRepo:              masterRepo,
 		WebAuth:                 webHandler.NewAuthHandler(webAuthSvc, sessMgr, userRepo, loginSessRepo),
 		WebProfile:              webHandler.NewProfileHandler(userRepo, rbacRepo, loginSessRepo, sessMgr, hybridStore),
 		WebSystem:               webHandler.NewSystemHandler(rbacSvc, rbacRepo, userRepo, sessMgr),

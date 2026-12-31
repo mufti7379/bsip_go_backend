@@ -26,6 +26,7 @@ const (
 	rendererCtxKey = "webtpl.renderer"
 	rbacCtxKey     = "webtpl.rbac"
 	storageCtxKey  = "webtpl.storage"
+	masterCtxKey   = "webtpl.master"
 )
 
 type Renderer struct {
@@ -158,6 +159,7 @@ func NewRenderer() (*Renderer, error) {
 			return m
 		},
 		"yearNow": func() int { return time.Now().Year() },
+		"inc":     func(i int) int { return i + 1 },
 	}
 	t, err := template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
@@ -166,9 +168,14 @@ func NewRenderer() (*Renderer, error) {
 	return &Renderer{tpl: t}, nil
 }
 
-// Attach stores the Renderer, RBAC repo, and Storage service in gin.Context so all web handlers
-// can render full CI4-themed SSR pages with live DB sidebar menus and resolved R2/local image URLs.
-func Attach(r *Renderer, rbac repository.RBACRepository, store storage.Service) gin.HandlerFunc {
+// Attach stores the Renderer, RBAC repo, Storage service, and Master repo in gin.Context
+// so all web handlers can render full CI4-themed SSR pages with live DB sidebar menus,
+// cascading wilayah dropdowns, and resolved R2/local image URLs.
+func Attach(r *Renderer, rbac repository.RBACRepository, store storage.Service, master ...repository.MasterRepository) gin.HandlerFunc {
+	var m repository.MasterRepository
+	if len(master) > 0 {
+		m = master[0]
+	}
 	return func(c *gin.Context) {
 		if r != nil {
 			c.Set(rendererCtxKey, r)
@@ -178,6 +185,9 @@ func Attach(r *Renderer, rbac repository.RBACRepository, store storage.Service) 
 		}
 		if store != nil {
 			c.Set(storageCtxKey, store)
+		}
+		if m != nil {
+			c.Set(masterCtxKey, m)
 		}
 		c.Next()
 	}
@@ -215,6 +225,20 @@ var viewToTemplate = map[string]string{
 	"auth/reset_password":  "auth_reset.html",
 	"errors/403":           "error_403.html",
 	"admin/dashboard":      "dashboard.html",
+	"admin/maps_view":      "maps_view.html",
+	"admin/masterbsu":      "master_bsu.html",
+	"admin/banner":         "banner.html",
+	"admin/koorlap":        "koorlap.html",
+	"admin/pengurus":       "pengurus.html",
+	"admin/lapak":          "lapak.html",
+	"admin/kalender":       "kalender.html",
+	"admin/profile":        "profile.html",
+	"admin/devices":        "devices.html",
+	"admin/role":           "role.html",
+	"admin/role_access":    "role_access.html",
+	"admin/menu":           "menu.html",
+	"admin/submenu":        "submenu.html",
+	"admin/user_list":      "user_list.html",
 }
 
 func isModernPath(p string) bool {
@@ -404,6 +428,31 @@ func Respond(c *gin.Context, status int, payload gin.H) {
 			}
 			data["aktivitas"] = akt
 		}
+	}
+
+	// Inject cascading wilayah/BSU filter options for Report views
+	if strings.HasPrefix(viewName, "admin/rekap") || viewName == "admin/totalpenyetoran" {
+		type wilayahOpt struct {
+			ID        int64  `json:"id"`
+			NamaBSU   string `json:"nama_bsu"`
+			Kecamatan string `json:"kecamatan"`
+			Kelurahan string `json:"kelurahan"`
+			RW        string `json:"rw"`
+		}
+		opts := make([]wilayahOpt, 0)
+		if mv, ok := c.Get(masterCtxKey); ok {
+			if mRepo, ok := mv.(repository.MasterRepository); ok && mRepo != nil {
+				if bsus, err := mRepo.ListBSUWithPenimbangan(c.Request.Context()); err == nil {
+					for _, b := range bsus {
+						opts = append(opts, wilayahOpt{
+							ID: b.ID, NamaBSU: b.NamaBSU,
+							Kecamatan: b.NamaKecamatan, Kelurahan: b.NamaKelurahan, RW: b.NamaRW,
+						})
+					}
+				}
+			}
+		}
+		data["wilayah_options"] = opts
 	}
 
 	if _, exists := data["title"]; !exists || data["title"] == "" {

@@ -1,0 +1,143 @@
+{{template "admin_header" .}}
+{{template "admin_topbar" .}}
+{{template "admin_sidebar" .}}
+
+<div class="main-content">
+    <div class="page-content">
+        <div class="container-fluid">
+            <div class="row">
+                <div class="col-12">
+                    <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+                        <h4 class="mb-sm-0">{{.title}}</h4>
+                        <ol class="breadcrumb m-0"><li class="breadcrumb-item active">{{.title}}</li></ol>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row mb-3">
+                <div class="col-12">
+                    <p class="text-muted mb-2">Gambar banner/iklan ini ditampilkan di halaman login aplikasi mobile, sebelum user login. Urutan menentukan posisi tampil (angka lebih kecil tampil lebih dulu).</p>
+                    <button type="button" class="btn btn-primary waves-effect waves-light" data-bs-toggle="modal" data-bs-target="#modalBanner" onclick="tambahBanner()">
+                        <i class="ri-image-add-line align-middle me-1"></i> Tambah Banner
+                    </button>
+                </div>
+            </div>
+
+            {{if .flash_message}}<div class="alert alert-success alert-dismissible fade show"><i class="ri-checkbox-circle-line me-2"></i>{{.flash_message}}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>{{end}}
+            {{if .flash_error}}<div class="alert alert-danger alert-dismissible fade show"><i class="ri-error-warning-line me-2"></i>{{.flash_error}}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>{{end}}
+
+            <div class="row">
+                <div class="col-xl-12">
+                    <div class="card">
+                        <div class="card-body">
+                            <h4 class="card-title mb-4">Daftar Banner</h4>
+                            <div class="table-responsive">
+                                <table class="table table-hover table-centered align-middle" style="width: 100%;">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Gambar</th>
+                                            <th class="text-center">Urutan</th>
+                                            <th class="text-center">Status</th>
+                                            <th class="text-center">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {{range .banner}}
+                                        <tr>
+                                            <td><img src="{{.GambarURL}}" alt="banner" style="height:60px;border-radius:8px;object-fit:cover;"></td>
+                                            <td class="text-center">{{.Urutan}}</td>
+                                            <td class="text-center">
+                                                {{if eq .IsActive 1}}<span class="badge bg-success">Aktif</span>{{else}}<span class="badge bg-secondary">Nonaktif</span>{{end}}
+                                            </td>
+                                            <td class="text-center">
+                                                <button type="button" onclick="editBanner({{.ID}}, {{.Urutan}}, '{{.GambarURL}}')" class="btn btn-outline-warning btn-sm"><i class="ri-pencil-line"></i></button>
+                                                {{if eq .IsActive 1}}
+                                                <form action="/manage/banner/deactivate/{{.ID}}" method="post" style="display:inline;">
+                                                    <input type="hidden" name="etos_csrf_token" value="{{$.csrf_token}}">
+                                                    <button type="submit" class="btn btn-outline-secondary btn-sm" title="Nonaktifkan"><i class="ri-eye-off-line"></i></button>
+                                                </form>
+                                                {{else}}
+                                                <form action="/manage/banner/activate/{{.ID}}" method="post" style="display:inline;">
+                                                    <input type="hidden" name="etos_csrf_token" value="{{$.csrf_token}}">
+                                                    <button type="submit" class="btn btn-outline-success btn-sm" title="Aktifkan"><i class="ri-eye-line"></i></button>
+                                                </form>
+                                                {{end}}
+                                                <form action="/manage/banner/delete/{{.ID}}" method="post" style="display:inline;" onsubmit="return confirm('Hapus banner ini secara permanen?')">
+                                                    <input type="hidden" name="etos_csrf_token" value="{{$.csrf_token}}">
+                                                    <button type="submit" class="btn btn-outline-danger btn-sm"><i class="ri-delete-bin-line"></i></button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                        {{else}}
+                                        <tr><td colspan="4" class="text-center text-muted">Belum ada banner.</td></tr>
+                                        {{end}}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {{template "admin_footer" .}}
+</div>
+</div>
+
+<div class="modal fade" id="modalBanner" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalTitle">Tambah Banner</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form action="/manage/banner/save" method="POST" enctype="multipart/form-data" id="formBanner">
+                <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="id_input">
+                    <div class="mb-3" id="preview_wrapper" style="display:none;">
+                        <label class="form-label">Gambar Saat Ini</label>
+                        <div><img id="preview_gambar" src="" alt="preview" style="height:100px;border-radius:8px;object-fit:cover;"></div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Gambar Banner <span class="text-danger" id="gambar_required">*</span></label>
+                        <input type="file" name="gambar" id="gambar_input" class="form-control" accept=".jpg,.jpeg,.png,.webp">
+                        <small class="text-muted">Format: jpg, jpeg, png, webp (maks 5MB). Kosongkan jika tidak ingin mengganti gambar.</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Urutan Tampil</label>
+                        <input type="number" name="urutan" id="urutan_input" class="form-control" value="0" min="0" required>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary">Simpan Data</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{{template "admin_scripts" .}}
+<script>
+function tambahBanner() {
+    document.getElementById('modalTitle').textContent = 'Tambah Banner';
+    document.getElementById('formBanner').reset();
+    document.getElementById('id_input').value = '';
+    document.getElementById('preview_wrapper').style.display = 'none';
+    document.getElementById('gambar_required').style.display = 'inline';
+    document.getElementById('gambar_input').required = true;
+}
+function editBanner(id, urutan, url) {
+    document.getElementById('modalTitle').textContent = 'Edit Banner';
+    document.getElementById('id_input').value = id;
+    document.getElementById('urutan_input').value = urutan;
+    document.getElementById('preview_gambar').src = url;
+    document.getElementById('preview_wrapper').style.display = 'block';
+    document.getElementById('gambar_required').style.display = 'none';
+    document.getElementById('gambar_input').required = false;
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('modalBanner')).show();
+}
+</script>
+</body>
+</html>

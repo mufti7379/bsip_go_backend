@@ -1,0 +1,143 @@
+{{template "admin_header" .}}
+{{template "admin_topbar" .}}
+{{template "admin_sidebar" .}}
+
+<div class="main-content">
+    <div class="page-content">
+        <div class="container-fluid">
+            <div class="row mb-3">
+                <div class="col-12">
+                    <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+                        <h4 class="mb-sm-0">Data User Sistem</h4>
+                        <ol class="breadcrumb m-0">
+                            <li class="breadcrumb-item"><a href="/dashboard">Dashboard</a></li>
+                            <li class="breadcrumb-item active">Data User</li>
+                        </ol>
+                    </div>
+                </div>
+            </div>
+
+            {{if .flash_message}}<div class="alert alert-success alert-dismissible fade show">{{.flash_message}}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>{{end}}
+            {{if .flash_error}}<div class="alert alert-danger alert-dismissible fade show">{{.flash_error}}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>{{end}}
+
+            <div class="card shadow-sm">
+                <div class="card-header d-flex align-items-center justify-content-between">
+                    <h5 class="card-title mb-0"><i class="ri-user-line me-1"></i> Daftar User <span class="badge bg-primary ms-2">{{len .users}}</span></h5>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalImportUser"><i class="ri-file-excel-line me-1"></i> Import Excel</button>
+                        <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#modalUser" onclick="resetUser()"><i class="ri-user-add-line me-1"></i> Tambah User</button>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table id="tblUsers" class="table table-bordered table-hover align-middle nowrap" style="width:100%">
+                            <thead class="table-dark">
+                                <tr>
+                                    <th>Email</th>
+                                    <th>Nama Lengkap</th>
+                                    <th>Jabatan</th>
+                                    <th class="text-center">Role</th>
+                                    <th class="text-center">Status</th>
+                                    <th class="text-center">Temp PW</th>
+                                    <th class="text-center">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {{range .users}}
+                                <tr>
+                                    <td>{{.Email}}</td>
+                                    <td class="fw-semibold">{{.NamaLengkap}}</td>
+                                    <td>{{if .Jabatan}}{{.Jabatan}}{{else}}-{{end}}</td>
+                                    <td class="text-center"><span class="badge bg-{{if eq .RoleID 1}}danger{{else if eq .RoleID 2}}primary{{else if eq .RoleID 3}}info{{else}}secondary{{end}}">Role {{.RoleID}}</span></td>
+                                    <td class="text-center">{{if eq .IsActive 1}}<span class="badge bg-success">Aktif</span>{{else}}<span class="badge bg-secondary">Nonaktif</span>{{end}}</td>
+                                    <td class="text-center">{{if eq .IsTempPassword 1}}<span class="badge bg-warning text-dark">Ya</span>{{else}}<span class="badge bg-light text-dark border">Tidak</span>{{end}}</td>
+                                    <td class="text-center text-nowrap">
+                                        <button type="button" class="btn btn-sm btn-warning" onclick="editUser({{.ID}})"><i class="ri-edit-line"></i></button>
+                                        <form action="/system/users/delete/{{.ID}}" method="post" style="display:inline;" onsubmit="return confirm('Hapus user {{.Email}}?')">
+                                            <input type="hidden" name="etos_csrf_token" value="{{$.csrf_token}}">
+                                            <button type="submit" class="btn btn-sm btn-danger ms-1"><i class="ri-delete-bin-line"></i></button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {{end}}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {{template "admin_footer" .}}
+</div>
+</div>
+
+<div class="modal fade" id="modalUser" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="/system/users/save" class="modal-content" id="formUser">
+            <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+            <input type="hidden" name="id" id="u_id">
+            <div class="modal-header"><h5 class="modal-title" id="userModalTitle">Tambah User</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3"><label class="form-label">Email *</label><input type="email" name="email" id="u_email" class="form-control" required></div>
+                <div class="mb-3"><label class="form-label">Nama Lengkap *</label><input type="text" name="nama_lengkap" id="u_nama" class="form-control" required></div>
+                <div class="mb-3"><label class="form-label">Jabatan</label><input type="text" name="jabatan" id="u_jabatan" class="form-control"></div>
+                <div class="mb-3">
+                    <label class="form-label">Role *</label>
+                    <select name="role_id" id="u_role" class="form-select" required>
+                        {{range .roles}}<option value="{{.ID}}">{{.ID}} — {{.Role}}</option>{{end}}
+                    </select>
+                </div>
+                <div class="mb-3"><label class="form-label">Password (kosongkan jika tidak ganti saat edit)</label><input type="password" name="password" id="u_pw" class="form-control" minlength="8"></div>
+                <div class="form-check form-switch mb-2">
+                    <input class="form-check-input" type="checkbox" name="is_active" id="u_active" value="1" checked>
+                    <label class="form-check-label" for="u_active">Akun Aktif</label>
+                </div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-primary">Simpan</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="modalImportUser" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="/system/users/import" enctype="multipart/form-data" class="modal-content">
+            <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+            <div class="modal-header"><h5 class="modal-title">Import User Sistem</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <a href="/system/users/template" class="btn btn-outline-success btn-sm mb-3"><i class="ri-download-line me-1"></i>Unduh Template Excel User</a>
+                <input type="file" name="file_excel" class="form-control" accept=".xlsx,.xls,.csv" required>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button><button type="submit" class="btn btn-success">Import</button></div>
+        </form>
+    </div>
+</div>
+
+{{template "admin_scripts" .}}
+<script>
+function resetUser() {
+    document.getElementById('userModalTitle').textContent = 'Tambah User';
+    document.getElementById('formUser').reset();
+    document.getElementById('u_id').value = '';
+    document.getElementById('u_active').checked = true;
+}
+function editUser(id) {
+    fetch('/system/users/get/' + id, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(r => r.json()).then(d => {
+            if (!d) return;
+            document.getElementById('userModalTitle').textContent = 'Edit User';
+            document.getElementById('u_id').value = d.id || '';
+            document.getElementById('u_email').value = d.email || '';
+            document.getElementById('u_nama').value = d.nama_lengkap || '';
+            document.getElementById('u_jabatan').value = d.jabatan || '';
+            document.getElementById('u_role').value = d.role_id || 3;
+            document.getElementById('u_active').checked = Number(d.is_active) === 1;
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('modalUser')).show();
+        });
+}
+$(document).ready(function () {
+    var dt = $('#tblUsers').DataTable({ responsive: true, autoWidth: false, pageLength: 25, language: { search: '', searchPlaceholder: 'Cari user...', paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' } } });
+    if (typeof attachPageJump === 'function') attachPageJump(dt);
+});
+</script>
+</body>
+</html>

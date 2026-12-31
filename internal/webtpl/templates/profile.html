@@ -1,0 +1,95 @@
+{{template "admin_header" .}}
+{{template "admin_topbar" .}}
+{{template "admin_sidebar" .}}
+
+<div class="main-content">
+    <div class="page-content">
+        <div class="container-fluid">
+            <div class="row mb-3">
+                <div class="col-12">
+                    <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+                        <h4 class="mb-sm-0">Profil Saya</h4>
+                        <ol class="breadcrumb m-0"><li class="breadcrumb-item active">Profil Saya</li></ol>
+                    </div>
+                </div>
+            </div>
+
+            {{if .flash_message}}<div class="alert alert-success alert-dismissible fade show"><i class="ri-checkbox-circle-line me-2"></i>{{.flash_message}}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>{{end}}
+            {{if .flash_error}}<div class="alert alert-danger alert-dismissible fade show"><i class="ri-error-warning-line me-2"></i>{{.flash_error}}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>{{end}}
+
+            <form method="post" action="/profile" enctype="multipart/form-data">
+                <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+                <div class="row">
+                    <div class="col-xl-4">
+                        <div class="card">
+                            <div class="card-body text-center">
+                                <div class="mb-3">
+                                    {{if .user_foto_url}}
+                                        <img src="{{.user_foto_url}}" class="rounded-circle" style="width:80px;height:80px;object-fit:cover;">
+                                    {{else}}
+                                        <span class="rounded-circle d-inline-flex align-items-center justify-content-center bg-primary text-white fw-bold" style="width:80px;height:80px;font-size:32px;">{{firstInitial .user_name}}</span>
+                                    {{end}}
+                                </div>
+                                <h5 class="mb-1">{{if .user}}{{.user.NamaLengkap}}{{else}}{{.user_name}}{{end}}</h5>
+                                <p class="text-muted mb-1">{{if .user}}{{.user.Jabatan}}{{else}}-{{end}}</p>
+                                <span class="badge bg-info mb-3">{{if .role}}{{.role.Role}}{{else}}Role {{.role_id}}{{end}}</span>
+
+                                <div class="mb-3">
+                                    <a href="/profile/devices" class="btn btn-outline-secondary btn-sm">
+                                        <i class="ri-device-line align-middle me-1"></i> Kelola Perangkat
+                                    </a>
+                                </div>
+                                <div class="mb-2">
+                                    <label class="form-label">Ganti Foto Profil</label>
+                                    <input type="file" name="foto" class="form-control" accept=".jpg,.jpeg,.png,.webp">
+                                    <div class="form-text">Format jpg/jpeg/png/webp, maksimal 2MB.</div>
+                                </div>
+                                {{if .user_foto_url}}
+                                <div class="form-check text-start mt-2">
+                                    <input class="form-check-input" type="checkbox" name="hapus_foto" value="1" id="hapusFoto">
+                                    <label class="form-check-label" for="hapusFoto">Hapus foto profil saat ini</label>
+                                </div>
+                                {{end}}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-xl-8">
+                        <div class="card">
+                            <div class="card-body">
+                                <h4 class="card-title mb-4">Edit Profil</h4>
+                                <div class="mb-3">
+                                    <label class="form-label">Email</label>
+                                    <input type="email" class="form-control" value="{{if .user}}{{.user.Email}}{{else}}{{.user_email}}{{end}}" disabled>
+                                    <div class="form-text">Email tidak dapat diubah.</div>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Nama Lengkap <span class="text-danger">*</span></label>
+                                    <input type="text" name="nama_lengkap" class="form-control" value="{{if .user}}{{.user.NamaLengkap}}{{else}}{{.user_name}}{{end}}" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Jabatan</label>
+                                    <input type="text" name="jabatan" class="form-control" value="{{if .user}}{{.user.Jabatan}}{{end}}">
+                                </div>
+                                <hr>
+                                <h5 class="font-size-15 mb-3">Ubah Password</h5>
+                                <p class="text-muted font-size-13">Kosongkan jika tidak ingin mengubah password.</p>
+                                <div class="mb-3"><label class="form-label">Password Saat Ini</label><input type="password" name="current_password" class="form-control" autocomplete="current-password"></div>
+                                <div class="row">
+                                    <div class="col-md-6 mb-3"><label class="form-label">Password Baru</label><input type="password" name="new_password" class="form-control" minlength="8" autocomplete="new-password"></div>
+                                    <div class="col-md-6 mb-3"><label class="form-label">Konfirmasi Password Baru</label><input type="password" name="confirm_password" class="form-control" minlength="8" autocomplete="new-password"></div>
+                                </div>
+                                <button type="submit" class="btn btn-primary"><i class="ri-save-line align-middle me-1"></i> Simpan Perubahan</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+    {{template "admin_footer" .}}
+</div>
+</div>
+{{template "admin_scripts" .}}
+</body>
+</html>

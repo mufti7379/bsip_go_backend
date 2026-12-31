@@ -1,0 +1,45 @@
+{{template "admin_header" .}}
+{{template "admin_topbar" .}}
+{{template "admin_sidebar" .}}
+
+<div class="main-content">
+    <div class="page-content">
+        <div class="container-fluid">
+            <div class="row mb-3">
+                <div class="col-12">
+                    <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+                        <h4 class="mb-sm-0">Manajemen Submenu</h4>
+                        <ol class="breadcrumb m-0"><li class="breadcrumb-item active">Manajemen Submenu</li></ol>
+                    </div>
+                </div>
+            </div>
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table id="tblSubmenu" class="table table-hover align-middle" style="width:100%;">
+                            <thead class="table-light"><tr><th width="50">No</th><th>Judul</th><th>URL</th><th>Icon</th><th class="text-center">Urutan</th><th class="text-center">Status</th></tr></thead>
+                            <tbody>
+                                {{range $i, $s := .submenu}}
+                                <tr>
+                                    <td>{{inc $i}}</td>
+                                    <td class="fw-semibold">{{$s.Title}}</td>
+                                    <td><code>{{$s.URL}}</code></td>
+                                    <td>{{if $s.Icon}}<i class="{{$s.Icon}} me-1"></i><code>{{$s.Icon}}</code>{{else}}-{{end}}</td>
+                                    <td class="text-center">{{$s.Sort}}</td>
+                                    <td class="text-center">{{if eq $s.IsActive 1}}<span class="badge bg-success">Aktif</span>{{else}}<span class="badge bg-secondary">Nonaktif</span>{{end}}</td>
+                                </tr>
+                                {{end}}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {{template "admin_footer" .}}
+</div>
+</div>
+{{template "admin_scripts" .}}
+<script>$(document).ready(function(){ var dt = $('#tblSubmenu').DataTable({responsive:true,pageLength:25}); if (typeof attachPageJump==='function') attachPageJump(dt); });</script>
+</body>
+</html>
