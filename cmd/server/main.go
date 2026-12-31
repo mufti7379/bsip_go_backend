@@ -103,7 +103,7 @@ func main() {
 		WebSystem:               webHandler.NewSystemHandler(rbacSvc, rbacRepo, userRepo, sessMgr),
 		WebBSU:                  webHandler.NewBSUHandler(masterSvc, masterRepo, sessMgr),
 		WebBanner:               webHandler.NewBannerHandler(masterRepo, sessMgr, hybridStore),
-		WebMasterPengguna:       webHandler.NewMasterPenggunaHandler(masterSvc, rbacSvc, masterRepo, sessMgr),
+		WebMasterPengguna:       webHandler.NewMasterPenggunaHandler(masterSvc, rbacSvc, masterRepo, sessMgr).WithDashboardService(dashboardSvc),
 		WebPeta:                 webHandler.NewPetaHandler(masterRepo, sessMgr),
 		WebDashboard:            webHandler.NewDashboardHandler(dashboardSvc, rbacRepo, tplRenderer),
 		WebKalender:             webHandler.NewKalenderHandler(dashboardRepo),

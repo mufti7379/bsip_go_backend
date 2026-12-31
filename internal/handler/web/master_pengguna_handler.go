@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 
@@ -19,6 +20,7 @@ type MasterPenggunaHandler struct {
 	rbacSvc *service.RBACService
 	repo    repository.MasterRepository
 	sessMgr *session.Manager
+	dashSvc *service.DashboardService
 }
 
 func NewMasterPenggunaHandler(
@@ -30,19 +32,49 @@ func NewMasterPenggunaHandler(
 	return &MasterPenggunaHandler{svc: svc, rbacSvc: rbacSvc, repo: repo, sessMgr: sessMgr}
 }
 
+func (h *MasterPenggunaHandler) WithDashboardService(d *service.DashboardService) *MasterPenggunaHandler {
+	h.dashSvc = d
+	return h
+}
+
+func (h *MasterPenggunaHandler) enrichDashboardStats(ctx context.Context, data gin.H) {
+	labels := make([]string, 0)
+	values := make([]float64, 0)
+	if h.dashSvc != nil {
+		if p, err := h.dashSvc.GetDashboard(ctx); err == nil && p != nil {
+			data["counts"] = p.Counts
+			data["total_berat"] = p.TotalBerat
+			data["akt"] = p.Akt
+			for _, b := range p.Bulanan {
+				labels = append(labels, b.Label)
+				values = append(values, b.TotalKg)
+			}
+		}
+	}
+	if _, ok := data["counts"]; !ok {
+		data["counts"] = repository.OverviewCounts{}
+		data["total_berat"] = float64(0)
+		data["akt"] = repository.AktivitasCounts{}
+	}
+	data["chart_labels"] = labels
+	data["chart_data"] = values
+}
+
 // ---------- Koorlap ----------
 
 func (h *MasterPenggunaHandler) KoorlapList(c *gin.Context) {
 	_, sess := middleware.GetWebSession(c)
 	rows, _ := h.repo.ListKorlap(c.Request.Context())
 	korwils, _ := h.repo.ListKorwil(c.Request.Context())
-	webtpl.Respond(c, http.StatusOK, gin.H{
+	payload := gin.H{
 		"view":        "admin/koorlap",
 		"title":       "Kordinator Lapangan",
 		"koorlap":     rows,
 		"list_korwil": korwils,
 		"can_mutate":  sess.RoleID == domain.RoleSuperAdmin || sess.RoleID == domain.RoleAdmin,
-	})
+	}
+	h.enrichDashboardStats(c.Request.Context(), payload)
+	webtpl.Respond(c, http.StatusOK, payload)
 }
 
 func (h *MasterPenggunaHandler) GetKoorlap(c *gin.Context) {
@@ -99,12 +131,14 @@ func (h *MasterPenggunaHandler) DeleteKoorlap(c *gin.Context) {
 func (h *MasterPenggunaHandler) PengurusList(c *gin.Context) {
 	_, sess := middleware.GetWebSession(c)
 	rows, _ := h.repo.ListPengurus(c.Request.Context())
-	webtpl.Respond(c, http.StatusOK, gin.H{
+	payload := gin.H{
 		"view":       "admin/pengurus",
 		"title":      "Manajemen Pengurus Pusat",
 		"pengurus":   rows,
 		"can_mutate": sess.RoleID == domain.RoleSuperAdmin || sess.RoleID == domain.RoleAdmin,
-	})
+	}
+	h.enrichDashboardStats(c.Request.Context(), payload)
+	webtpl.Respond(c, http.StatusOK, payload)
 }
 
 func (h *MasterPenggunaHandler) GetPengurus(c *gin.Context) {
@@ -146,13 +180,15 @@ func (h *MasterPenggunaHandler) LapakList(c *gin.Context) {
 	_, sess := middleware.GetWebSession(c)
 	rows, _ := h.repo.ListLapak(c.Request.Context())
 	korwils, _ := h.repo.ListKorwil(c.Request.Context())
-	webtpl.Respond(c, http.StatusOK, gin.H{
+	payload := gin.H{
 		"view":        "admin/lapak",
 		"title":       "Manajemen Lapak",
 		"lapak":       rows,
 		"list_korwil": korwils,
 		"can_mutate":  sess.RoleID == domain.RoleSuperAdmin || sess.RoleID == domain.RoleAdmin,
-	})
+	}
+	h.enrichDashboardStats(c.Request.Context(), payload)
+	webtpl.Respond(c, http.StatusOK, payload)
 }
 
 func (h *MasterPenggunaHandler) GetLapak(c *gin.Context) {

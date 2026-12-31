@@ -14,6 +14,53 @@
                 </div>
             </div>
 
+            <!-- INFO CARDS (exact CI4 pengurus.php) -->
+            <div class="row">
+                <div class="col-xl-3 col-md-6">
+                    <div class="card"><div class="card-body d-flex justify-content-between">
+                        <div><p class="text-truncate font-size-14 mb-2">Pengurus Pusat</p><h4 class="mb-2">{{len .pengurus}}</h4><p class="text-muted mb-0">Pengurus Pusat Aktif</p></div>
+                        <div class="avatar-sm"><span class="avatar-title bg-light text-primary rounded-3"><i class="ri-user-location-fill font-size-24"></i></span></div>
+                    </div></div>
+                </div>
+                <div class="col-xl-3 col-md-6">
+                    <div class="card"><div class="card-body d-flex justify-content-between">
+                        <div><p class="text-truncate font-size-14 mb-2">Total Penyetoran</p><h4 class="mb-2">{{fmtID .total_berat 2}} Kg</h4><p class="text-muted mb-0">Akumulasi Berat</p></div>
+                        <div class="avatar-sm"><span class="avatar-title bg-light text-success rounded-3"><i class="ri-scales-2-line font-size-24"></i></span></div>
+                    </div></div>
+                </div>
+                <div class="col-xl-3 col-md-6">
+                    <div class="card"><div class="card-body d-flex justify-content-between">
+                        <div><p class="text-truncate font-size-14 mb-2">Koordinator Lapangan</p><h4 class="mb-2">{{.counts.Korlap}}</h4><p class="text-muted mb-0">Personel Aktif</p></div>
+                        <div class="avatar-sm"><span class="avatar-title bg-light text-warning rounded-3"><i class="ri-stack-line font-size-24"></i></span></div>
+                    </div></div>
+                </div>
+                <div class="col-xl-3 col-md-6">
+                    <div class="card"><div class="card-body d-flex justify-content-between">
+                        <div><p class="text-truncate font-size-14 mb-2">Bank Sampah Unit</p><h4 class="mb-2">{{.counts.BSU}}</h4><p class="text-muted mb-0">Titik Lokasi Aktif</p></div>
+                        <div class="avatar-sm"><span class="avatar-title bg-light text-info rounded-3"><i class="ri-home-7-line font-size-24"></i></span></div>
+                    </div></div>
+                </div>
+            </div>
+
+            <!-- CHART AKTIVITAS PENYETORAN (exact CI4) -->
+            <div class="row">
+                <div class="col-xl-12">
+                    <div class="card">
+                        <div class="card-body pb-0">
+                            <h4 class="card-title mb-4">Aktivitas Penyetoran</h4>
+                            <div class="row text-center">
+                                <div class="col-sm-4"><h5>{{.akt.Harian}} <span class="text-success font-size-12">BSU</span></h5><p class="text-muted mb-0">Harian</p></div>
+                                <div class="col-sm-4"><h5>{{.akt.Mingguan}} <span class="text-success font-size-12">BSU</span></h5><p class="text-muted mb-0">Mingguan</p></div>
+                                <div class="col-sm-4"><h5>{{.akt.Bulanan}} <span class="text-success font-size-12">BSU</span></h5><p class="text-muted mb-0">Bulanan</p></div>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div style="position:relative; height:300px;"><canvas id="myChart"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             {{if .can_mutate}}
             <div class="row mb-3">
                 <div class="col-12 d-flex gap-2 flex-wrap">
@@ -127,6 +174,22 @@ function editPengurus(id) {
         });
 }
 $(document).ready(function () {
+    var chartDom = document.getElementById('myChart');
+    if (chartDom && window.Chart) {
+        var existing = Chart.getChart('myChart');
+        if (existing) existing.destroy();
+        var ctx = chartDom.getContext('2d');
+        var labels = {{toJSON .chart_labels}} || [];
+        var counts = {{toJSON .chart_data}} || [];
+        var gradient = ctx.createLinearGradient(0, 0, 0, 300);
+        gradient.addColorStop(0, 'rgba(59, 93, 231, 0.4)');
+        gradient.addColorStop(1, 'rgba(59, 93, 231, 0.0)');
+        new Chart(ctx, {
+            type: 'line',
+            data: { labels: labels, datasets: [{ label: 'Total Berat', data: counts, fill: true, backgroundColor: gradient, borderColor: '#3b5de7', borderWidth: 3, tension: 0.4, pointRadius: 4 }] },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { callback: function (v) { return v + ' Kg'; } } } } }
+        });
+    }
     var dt = $('#datatable-pengurus').DataTable({ responsive: true, autoWidth: false, pageLength: 25, language: { search: '', searchPlaceholder: 'Cari pengurus...', paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' } } });
     if (typeof attachPageJump === 'function') attachPageJump(dt);
 });
