@@ -138,9 +138,9 @@
 </div>
 </div>
 
-<!-- MODAL TAMBAH / EDIT BSU -->
+<!-- MODAL TAMBAH / EDIT BSU (1-to-1 CI4 masterbsu.php) -->
 <div class="modal fade" id="modalBsu" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-xl">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="modalBsuTitle">Tambah BSU</h5>
@@ -148,39 +148,140 @@
             </div>
             <form action="/manage/bsu/save" method="POST" id="formBsu">
                 <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
-                <input type="hidden" name="id" id="bsu_id">
                 <div class="modal-body">
-                    <div class="row g-3">
-                        <div class="col-md-6"><label class="form-label">Nama BSU *</label><input type="text" name="nama_bsu" id="bsu_nama" class="form-control" required></div>
-                        <div class="col-md-6"><label class="form-label">No. SK</label><input type="text" name="sk" id="bsu_sk" class="form-control"></div>
-                        <div class="col-md-6"><label class="form-label">Email BSU *</label><input type="email" name="email_bsu" id="bsu_email" class="form-control" required></div>
-                        <div class="col-md-6"><label class="form-label">Nama PIC *</label><input type="text" name="nama_pic" id="bsu_pic" class="form-control" required></div>
-                        <div class="col-md-4">
-                            <label class="form-label">Kecamatan</label>
-                            <select id="bsu_kecamatan" class="form-select"><option value="">-- Pilih Kecamatan --</option>{{range .kecamatanList}}<option value="{{.}}">{{.}}</option>{{end}}</select>
+                    <input type="hidden" name="id" id="id_input">
+
+                    <div class="row">
+                        <!-- Kolom kiri: form isian -->
+                        <div class="col-md-6">
+                            <div class="row">
+                                <div class="col-12 mb-3">
+                                    <label class="form-label">Nama BSU <span class="text-danger">*</span></label>
+                                    <input type="text" name="nama_bsu" id="nama_bsu" class="form-control" required>
+                                </div>
+                                <div class="col-12 mb-3">
+                                    <label class="form-label">SK</label>
+                                    <input type="text" name="sk" id="sk" class="form-control" placeholder="Nomor SK">
+                                </div>
+                                <div class="col-12 mb-3">
+                                    <label class="form-label">Email BSU <span class="text-danger">*</span></label>
+                                    <input type="email" name="email_bsu" id="email_bsu" class="form-control" required>
+                                </div>
+                            </div>
+
+                            <div class="row">
+                                <div class="col-6 mb-3">
+                                    <label class="form-label">Password <span class="text-danger">*</span></label>
+                                    <input type="password" name="password" id="password" class="form-control" placeholder="Min 8 karakter">
+                                    <small class="text-muted">Kosongkan jika tidak ingin mengubah.</small>
+                                </div>
+                                <div class="col-6 mb-3">
+                                    <label class="form-label">Konfirmasi Password</label>
+                                    <input type="password" name="confirm_password" id="confirm_password" class="form-control">
+                                </div>
+                            </div>
+
+                            <div class="row">
+                                <div class="col-6 mb-3">
+                                    <label class="form-label">Nama PIC <span class="text-danger">*</span></label>
+                                    <input type="text" name="nama_pic" id="nama_pic" class="form-control" required>
+                                </div>
+                                <div class="col-6 mb-3">
+                                    <label class="form-label">Jumlah Nasabah</label>
+                                    <input type="number" name="jumlah_nasabah" id="jumlah_nasabah" class="form-control" min="0">
+                                </div>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Alamat</label>
+                                <textarea name="alamat" id="alamat" class="form-control" rows="2"></textarea>
+                            </div>
+
+                            <div class="row">
+                                <div class="col-6 mb-3">
+                                    <label class="form-label">Kecamatan</label>
+                                    <select id="sel_kecamatan" class="form-control">
+                                        <option value="">-- Pilih Kecamatan --</option>
+                                        {{range .kecamatanList}}<option value="{{.}}">{{.}}</option>{{end}}
+                                    </select>
+                                </div>
+                                <div class="col-6 mb-3">
+                                    <label class="form-label">Kelurahan</label>
+                                    <select id="sel_kelurahan" class="form-control" disabled>
+                                        <option value="">-- Pilih dulu Kecamatan --</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Koordinator Lapangan</label>
+                                <select name="id_korlap" id="sel_korlap" class="form-control" disabled>
+                                    <option value="">-- Pilih dulu Kelurahan --</option>
+                                </select>
+                                <small class="text-muted">Menentukan wilayah BSU (kecamatan &amp; kelurahan)</small>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">RW</label>
+                                <input type="text" name="nama_rw" id="nama_rw" class="form-control" placeholder="Contoh: RW 05">
+                                <small class="text-muted">Ketik nama RW BSU ini di bawah Koordinator Lapangan terpilih.</small>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">Hari Operasional</label>
+                                <div id="hari_operasional_group" class="d-flex flex-wrap gap-3">
+                                    <div class="form-check"><input class="form-check-input hari-buka-check" type="checkbox" name="hari_buka[]" id="hari_buka_Senin" value="Senin"><label class="form-check-label" for="hari_buka_Senin">Senin</label></div>
+                                    <div class="form-check"><input class="form-check-input hari-buka-check" type="checkbox" name="hari_buka[]" id="hari_buka_Selasa" value="Selasa"><label class="form-check-label" for="hari_buka_Selasa">Selasa</label></div>
+                                    <div class="form-check"><input class="form-check-input hari-buka-check" type="checkbox" name="hari_buka[]" id="hari_buka_Rabu" value="Rabu"><label class="form-check-label" for="hari_buka_Rabu">Rabu</label></div>
+                                    <div class="form-check"><input class="form-check-input hari-buka-check" type="checkbox" name="hari_buka[]" id="hari_buka_Kamis" value="Kamis"><label class="form-check-label" for="hari_buka_Kamis">Kamis</label></div>
+                                    <div class="form-check"><input class="form-check-input hari-buka-check" type="checkbox" name="hari_buka[]" id="hari_buka_Jumat" value="Jumat"><label class="form-check-label" for="hari_buka_Jumat">Jumat</label></div>
+                                    <div class="form-check"><input class="form-check-input hari-buka-check" type="checkbox" name="hari_buka[]" id="hari_buka_Sabtu" value="Sabtu"><label class="form-check-label" for="hari_buka_Sabtu">Sabtu</label></div>
+                                    <div class="form-check"><input class="form-check-input hari-buka-check" type="checkbox" name="hari_buka[]" id="hari_buka_Minggu" value="Minggu"><label class="form-check-label" for="hari_buka_Minggu">Minggu</label></div>
+                                </div>
+                                <small class="text-muted">Centang hari-hari BSU ini buka.</small>
+                            </div>
+
+                            <div class="row">
+                                <div class="col-6 mb-3">
+                                    <label class="form-label">Jam Buka</label>
+                                    <input type="time" name="jam_buka" id="jam_buka" class="form-control">
+                                </div>
+                                <div class="col-6 mb-3">
+                                    <label class="form-label">Jam Tutup</label>
+                                    <input type="time" name="jam_tutup" id="jam_tutup" class="form-control">
+                                </div>
+                            </div>
                         </div>
-                        <div class="col-md-4">
-                            <label class="form-label">Kelurahan</label>
-                            <select id="bsu_kelurahan" class="form-select"><option value="">-- Pilih Kelurahan --</option></select>
+
+                        <!-- Kolom kanan: peta picker -->
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">
+                                <i class="ri-map-pin-2-line text-danger me-1"></i> Koordinat Lokasi
+                                <small class="text-muted fw-normal">(klik peta untuk menentukan titik)</small>
+                            </label>
+
+                            <div class="row mb-2">
+                                <div class="col-6">
+                                    <label class="form-label small text-muted mb-1">Latitude</label>
+                                    <input type="text" name="latitude" id="latitude" class="form-control form-control-sm" placeholder="-6.2349" oninput="updateMarkerFromInput()">
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small text-muted mb-1">Longitude</label>
+                                    <input type="text" name="longitude" id="longitude" class="form-control form-control-sm" placeholder="106.9896" oninput="updateMarkerFromInput()">
+                                </div>
+                            </div>
+
+                            <div id="miniMap" style="height: 360px; border-radius: 10px; border: 1px solid #dee2e6; overflow: hidden;"></div>
+                            <small class="text-muted mt-1 d-block">
+                                <i class="ri-information-line"></i>
+                                Klik titik mana saja di peta untuk menentukan koordinat BSU. Koordinat dapat diisi manual di atas.
+                            </small>
                         </div>
-                        <div class="col-md-4">
-                            <label class="form-label">Korlap</label>
-                            <select name="id_korlap" id="bsu_korlap" class="form-select"><option value="">-- Pilih Korlap --</option></select>
-                        </div>
-                        <div class="col-md-4"><label class="form-label">RW</label><input type="text" name="nama_rw" id="bsu_rw" class="form-control" placeholder="001"></div>
-                        <div class="col-md-4"><label class="form-label">Jumlah Nasabah</label><input type="number" name="jumlah_nasabah" id="bsu_nasabah" class="form-control" min="0" value="0"></div>
-                        <div class="col-md-2"><label class="form-label">Jam Buka</label><input type="time" name="jam_buka" id="bsu_jam_buka" class="form-control"></div>
-                        <div class="col-md-2"><label class="form-label">Jam Tutup</label><input type="time" name="jam_tutup" id="bsu_jam_tutup" class="form-control"></div>
-                        <div class="col-md-6"><label class="form-label">Latitude</label><input type="text" name="latitude" id="bsu_lat" class="form-control" placeholder="-6.2349"></div>
-                        <div class="col-md-6"><label class="form-label">Longitude</label><input type="text" name="longitude" id="bsu_lng" class="form-control" placeholder="106.9896"></div>
-                        <div class="col-12"><label class="form-label">Alamat</label><textarea name="alamat" id="bsu_alamat" class="form-control" rows="2"></textarea></div>
-                        <div class="col-md-6"><label class="form-label">Password (kosongkan jika tidak ganti)</label><input type="password" name="password" id="bsu_pw" class="form-control" minlength="8"></div>
-                        <div class="col-md-6"><label class="form-label">Konfirmasi Password</label><input type="password" name="confirm_password" id="bsu_pw2" class="form-control" minlength="8"></div>
                     </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
-                    <button type="submit" class="btn btn-primary">Simpan BSU</button>
+                    <button type="submit" class="btn btn-primary">Simpan Data</button>
                 </div>
             </form>
         </div>
@@ -192,69 +293,216 @@
     <div class="modal-dialog">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title">Import Data BSU (Excel)</h5>
+                <h5 class="modal-title"><i class="ri-file-excel-2-line text-success me-2"></i>Import Data BSU dari Excel</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <form action="/manage/import/bsu" method="POST" enctype="multipart/form-data">
                 <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
                 <div class="modal-body">
-                    <p class="small text-muted">Unduh template Excel resmi sebelum mengunggah data BSU.</p>
-                    <a href="/manage/import/template/bsu" class="btn btn-outline-success btn-sm mb-3"><i class="ri-download-line me-1"></i>Unduh Template Excel BSU</a>
-                    <input type="file" name="file_excel" class="form-control" accept=".xlsx,.xls,.csv" required>
+                    <div class="alert alert-info py-2">
+                        <i class="ri-information-line me-1"></i>
+                        Unduh template, isi data, lalu upload kembali.
+                        <a href="/manage/import/template/bsu" class="btn btn-sm btn-outline-primary ms-2">
+                            <i class="ri-download-2-line"></i> Download Template
+                        </a>
+                    </div>
+                    <p class="text-muted small mb-2"><strong>Kolom wajib (*)</strong>: Nama BSU, Email BSU, Password. Isi Kecamatan &amp; Kelurahan agar BSU tersinkron ke wilayah yang tepat.</p>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Pilih File Excel <span class="text-danger">*</span></label>
+                        <input type="file" name="file_excel" class="form-control" accept=".xlsx,.xls,.csv" required>
+                        <small class="text-muted">Format: .xlsx, .xls, atau .csv</small>
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
-                    <button type="submit" class="btn btn-success">Import Sekarang</button>
+                    <button type="submit" class="btn btn-success"><i class="ri-upload-2-line me-1"></i> Upload &amp; Import</button>
                 </div>
             </form>
         </div>
     </div>
 </div>
 
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+<style>#miniMap .leaflet-control-zoom { display: flex; flex-direction: row; }</style>
+
 {{template "admin_scripts" .}}
 <script>
+let miniMap = null;
+let miniMarker = null;
+const DEFAULT_LAT = -6.2349;
+const DEFAULT_LNG = 106.9896;
+
+function initMiniMap(lat, lng) {
+    if (miniMap) {
+        miniMap.remove();
+        miniMap = null;
+        miniMarker = null;
+    }
+    const startLat = lat || DEFAULT_LAT;
+    const startLng = lng || DEFAULT_LNG;
+
+    miniMap = L.map('miniMap').setView([startLat, startLng], lat ? 16 : 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap'
+    }).addTo(miniMap);
+
+    if (lat && lng) {
+        miniMarker = L.marker([lat, lng], { draggable: true }).addTo(miniMap);
+        miniMarker.on('dragend', function (e) {
+            const pos = e.target.getLatLng();
+            setCoords(pos.lat, pos.lng);
+        });
+    }
+
+    miniMap.on('click', function (e) {
+        setCoords(e.latlng.lat, e.latlng.lng);
+        if (miniMarker) {
+            miniMarker.setLatLng([e.latlng.lat, e.latlng.lng]);
+        } else {
+            miniMarker = L.marker([e.latlng.lat, e.latlng.lng], { draggable: true }).addTo(miniMap);
+            miniMarker.on('dragend', function (ev) {
+                const pos = ev.target.getLatLng();
+                setCoords(pos.lat, pos.lng);
+            });
+        }
+    });
+}
+
+function setCoords(lat, lng) {
+    document.getElementById('latitude').value = parseFloat(lat).toFixed(6);
+    document.getElementById('longitude').value = parseFloat(lng).toFixed(6);
+}
+
+function updateMarkerFromInput() {
+    const lat = parseFloat(document.getElementById('latitude').value);
+    const lng = parseFloat(document.getElementById('longitude').value);
+    if (!miniMap || isNaN(lat) || isNaN(lng)) return;
+
+    if (miniMarker) {
+        miniMarker.setLatLng([lat, lng]);
+    } else {
+        miniMarker = L.marker([lat, lng], { draggable: true }).addTo(miniMap);
+        miniMarker.on('dragend', function (e) {
+            const pos = e.target.getLatLng();
+            setCoords(pos.lat, pos.lng);
+        });
+    }
+    miniMap.setView([lat, lng], 16);
+}
+
+const modalBsuEl = document.getElementById('modalBsu');
+modalBsuEl.addEventListener('shown.bs.modal', function () {
+    const lat = parseFloat(document.getElementById('latitude').value) || null;
+    const lng = parseFloat(document.getElementById('longitude').value) || null;
+    initMiniMap(lat, lng);
+});
+modalBsuEl.addEventListener('hidden.bs.modal', function () {
+    if (miniMap) {
+        miniMap.remove();
+        miniMap = null;
+        miniMarker = null;
+    }
+});
+
 function resetFormBsu() {
-    document.getElementById('modalBsuTitle').textContent = 'Tambah BSU';
-    document.getElementById('formBsu').reset();
-    document.getElementById('bsu_id').value = '';
+    $('#modalBsuTitle').text('Tambah BSU');
+    $('#formBsu')[0].reset();
+    $('#id_input').val('');
+    $('.hari-buka-check').prop('checked', false);
+    $('#sel_kecamatan').val('');
+    $('#sel_kelurahan').html('<option value="">-- Pilih dulu Kecamatan --</option>').prop('disabled', true);
+    $('#sel_korlap').html('<option value="">-- Pilih dulu Kelurahan --</option>').prop('disabled', true);
+    $('#nama_rw').val('');
 }
+
+function loadKelurahan(kecamatan, kelurahanTarget, korlapTarget) {
+    if (!kecamatan) return;
+    $.getJSON('/manage/bsu/kelurahan', { kecamatan: kecamatan }, function (list) {
+        let opts = '<option value="">-- Pilih Kelurahan --</option>';
+        (list || []).forEach(function (kel) {
+            const val = (typeof kel === 'object' && kel) ? (kel.nama_kelurahan || '') : kel;
+            if (val) opts += '<option value="' + val + '">' + val + '</option>';
+        });
+        $('#sel_kelurahan').html(opts).prop('disabled', false);
+        if (kelurahanTarget) {
+            $('#sel_kelurahan').val(kelurahanTarget);
+            loadKorlap(kecamatan, kelurahanTarget, korlapTarget);
+        }
+    });
+}
+
+function loadKorlap(kecamatan, kelurahan, korlapTarget) {
+    if (!kelurahan) return;
+    $.getJSON('/manage/bsu/korlap', { kecamatan: kecamatan, kelurahan: kelurahan }, function (list) {
+        let opts = '<option value="">-- Pilih Koordinator --</option>';
+        (list || []).forEach(function (k) {
+            opts += '<option value="' + k.id + '">' + k.nama_korlap + '</option>';
+        });
+        $('#sel_korlap').html(opts).prop('disabled', false);
+        if (korlapTarget) $('#sel_korlap').val(korlapTarget);
+    });
+}
+
+function fmtTimeHHMM(raw) {
+    raw = (raw || '').toString().trim();
+    return raw.length >= 5 ? raw.slice(0, 5) : raw;
+}
+
 function editBsu(id) {
-    fetch('/manage/bsu/get/' + id, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-        .then(r => r.json())
-        .then(d => {
-            if (!d) return;
-            document.getElementById('modalBsuTitle').textContent = 'Edit BSU';
-            document.getElementById('bsu_id').value = d.id || '';
-            document.getElementById('bsu_nama').value = d.nama_bsu || '';
-            document.getElementById('bsu_sk').value = d.sk || '';
-            document.getElementById('bsu_email').value = d.email_bsu || '';
-            document.getElementById('bsu_pic').value = d.nama_pic || '';
-            document.getElementById('bsu_rw').value = d.nama_rw || '';
-            document.getElementById('bsu_nasabah').value = d.jumlah_nasabah || 0;
-            document.getElementById('bsu_lat').value = d.latitude || '';
-            document.getElementById('bsu_lng').value = d.longitude || '';
-            document.getElementById('bsu_alamat').value = d.alamat || '';
+    $('#modalBsuTitle').text('Edit BSU');
+    $.ajax({
+        url: '/manage/bsu/get/' + id,
+        type: 'GET',
+        dataType: 'JSON',
+        success: function (data) {
+            if (!data) return;
+            $('#id_input').val(data.id || '');
+            $('#nama_bsu').val(data.nama_bsu || '');
+            $('#sk').val(data.sk || '');
+            $('#email_bsu').val(data.email_bsu || '');
+            $('#password').val('');
+            $('#confirm_password').val('');
+            $('#nama_pic').val(data.nama_pic || '');
+            $('#jumlah_nasabah').val(data.jumlah_nasabah || 0);
+            $('#alamat').val(data.alamat || '');
+            const hariAktif = (data.hari_buka || '').split(',').map(h => h.trim()).filter(h => h !== '');
+            $('.hari-buka-check').prop('checked', false);
+            hariAktif.forEach(h => $('#hari_buka_' + h).prop('checked', true));
+            $('#jam_buka').val(fmtTimeHHMM(data.jam_buka));
+            $('#jam_tutup').val(fmtTimeHHMM(data.jam_tutup));
+            $('#latitude').val(data.latitude || '');
+            $('#longitude').val(data.longitude || '');
+            $('#nama_rw').val(data.nama_rw || '');
+
+            if (data.nama_kecamatan) {
+                $('#sel_kecamatan').val(data.nama_kecamatan);
+                loadKelurahan(data.nama_kecamatan, data.nama_kelurahan, data.id_korlap);
+            } else {
+                $('#sel_kecamatan').val('');
+                $('#sel_kelurahan').html('<option value="">-- Pilih dulu Kecamatan --</option>').prop('disabled', true);
+                $('#sel_korlap').html('<option value="">-- Pilih dulu Kelurahan --</option>').prop('disabled', true);
+            }
             bootstrap.Modal.getOrCreateInstance(document.getElementById('modalBsu')).show();
-        });
+        },
+        error: function () { alert('Gagal mengambil data BSU.'); }
+    });
 }
-document.getElementById('bsu_kecamatan').addEventListener('change', function () {
-    fetch('/manage/bsu/get_kelurahan?kecamatan=' + encodeURIComponent(this.value), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-        .then(r => r.json()).then(rows => {
-            var el = document.getElementById('bsu_kelurahan');
-            el.innerHTML = '<option value="">-- Pilih Kelurahan --</option>';
-            (rows || []).forEach(x => { var v = x.nama_kelurahan || x; el.innerHTML += '<option value="' + v + '">' + v + '</option>'; });
-        });
-});
-document.getElementById('bsu_kelurahan').addEventListener('change', function () {
-    var kec = document.getElementById('bsu_kecamatan').value;
-    fetch('/manage/bsu/get_korlap?kecamatan=' + encodeURIComponent(kec) + '&kelurahan=' + encodeURIComponent(this.value), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-        .then(r => r.json()).then(rows => {
-            var el = document.getElementById('bsu_korlap');
-            el.innerHTML = '<option value="">-- Pilih Korlap --</option>';
-            (rows || []).forEach(x => { el.innerHTML += '<option value="' + x.id + '">' + x.nama_korlap + '</option>'; });
-        });
-});
+
 $(document).ready(function () {
+    $('#sel_kecamatan').on('change', function () {
+        const kec = $(this).val();
+        $('#sel_kelurahan').html('<option value="">-- Pilih Kelurahan --</option>').prop('disabled', true);
+        $('#sel_korlap').html('<option value="">-- Pilih dulu Kelurahan --</option>').prop('disabled', true);
+        if (kec) loadKelurahan(kec, null, null);
+    });
+
+    $('#sel_kelurahan').on('change', function () {
+        const kel = $(this).val();
+        const kec = $('#sel_kecamatan').val();
+        $('#sel_korlap').html('<option value="">-- Memuat... --</option>').prop('disabled', true);
+        if (kel) loadKorlap(kec, kel, null);
+    });
     var dt = $('#datatable-bsu').DataTable({
         responsive: true, autoWidth: false, pageLength: 25,
         lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],

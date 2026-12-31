@@ -21,6 +21,11 @@ import (
 	"bsip-backend/internal/session"
 	"bsip-backend/internal/storage"
 	"bsip-backend/internal/webtpl"
+	"bsip-backend/internal/worker"
+
+	"encoding/json"
+	"fmt"
+	"net/url"
 
 	"github.com/gin-gonic/gin"
 )
@@ -244,6 +249,154 @@ func TestPhase15DeploymentArtifactsPresent(t *testing.T) {
 		}
 		if !strings.Contains(string(raw), needle) {
 			t.Fatalf("artifact %s missing expected directive %q", rel, needle)
+		}
+	}
+}
+
+func TestPDFExportWorkerPreviewEndToEnd(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tmpDir := t.TempDir()
+	cfg := &config.Config{
+		Env:              "development",
+		BaseURL:          "http://127.0.0.1:8080",
+		PublicAssetsDir:  "../public/assets",
+		PublicUploadsDir: filepath.Join(tmpDir, "uploads"),
+		WritableDir:      filepath.Join(tmpDir, "writable"),
+		Location:         config.LoadLocationWIB(),
+	}
+	cacheStore := cache.NewMemoryStore()
+	store, err := storage.NewHybridStorage(cfg)
+	if err != nil {
+		t.Fatalf("storage init: %v", err)
+	}
+	sessMgr := session.NewManager(cacheStore, false)
+	tpl, err := webtpl.NewRenderer()
+	if err != nil {
+		t.Fatalf("webtpl init: %v", err)
+	}
+
+	sessRepo := newMemLoginSessRepo()
+	uid, _ := sessRepo.Register(context.Background(), 1, "Chrome", "127.0.0.1")
+	rRepo := &stubReportRepo{
+		rowCount: 2,
+		rows: []map[string]any{
+			{"nama_bsu": "BSU Melati", "nama_lapak": "Lapak A", "tgl_display": "01-07-2026", "nama_kelurahan": "Kayuringin", "koordinator": "Budi", "total_berat_all": "10,00", "total_tabungan_all": "50.000", "nasabah_setor": 5},
+		},
+	}
+	qRepo := newMemPDFQueueRepo()
+	pdfSvc := service.NewPDFExportService(rRepo, qRepo)
+	pdfWorker := worker.NewPDFWorker(qRepo, rRepo, store)
+
+	engine := router.New(router.Dependencies{
+		Cfg:           cfg,
+		SessMgr:       sessMgr,
+		LoginSessions: sessRepo,
+		RBACRepo:      &memRBACRepo{subMenuCount: 1},
+		WebRenderer:   tpl,
+		WebPDFExport:  webHandler.NewPDFExportHandler(pdfSvc, store),
+		WebReports:    webHandler.NewReportHandler(rRepo),
+	})
+
+	// Seed session + obtain CSRF cookie
+	wInit := httptest.NewRecorder()
+	cInit, _ := gin.CreateTestContext(wInit)
+	cInit.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	_, _ = sessMgr.Save(cInit, "", &domain.WebSessionData{
+		UserID: 1, Email: "sa@bsip.id", NamaLengkap: "Super Admin", RoleID: domain.RoleSuperAdmin, DeviceUID: uid,
+	})
+	cookies := wInit.Result().Cookies()
+
+	csrfRec := httptest.NewRecorder()
+	engine.ServeHTTP(csrfRec, httptest.NewRequest(http.MethodGet, "/assets/js/pages/pdf-export-preview.js", nil))
+	var csrfTok string
+	for _, ck := range csrfRec.Result().Cookies() {
+		cookies = append(cookies, ck)
+		if ck.Name == middleware.CSRFCookieName {
+			csrfTok = ck.Value
+		}
+	}
+	if csrfTok == "" {
+		t.Fatal("failed to mint CSRF cookie")
+	}
+
+	postForm := func(path string, vals url.Values) *httptest.ResponseRecorder {
+		vals.Set(middleware.CSRFFormField, csrfTok)
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(vals.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("X-Requested-With", "XMLHttpRequest")
+		for _, ck := range cookies {
+			req.AddCookie(ck)
+		}
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		return w
+	}
+	getAuth := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("X-Requested-With", "XMLHttpRequest")
+		for _, ck := range cookies {
+			req.AddCookie(ck)
+		}
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		return w
+	}
+
+	// 1. Incomplete filters on penyetoran -> 422 JSON error
+	w422 := postForm("/dashboard/laporan/queue_export_pdf/penyetoran", url.Values{})
+	if w422.Code != http.StatusUnprocessableEntity || !strings.Contains(w422.Body.String(), "Pilih Kecamatan") {
+		t.Fatalf("expected 422 incomplete filter error, got %d: %s", w422.Code, w422.Body.String())
+	}
+
+	// 2. Valid penyetoran + jenis_sampah -> queued -> processed by PDFWorker -> inline preview + attachment download
+	for _, tc := range []struct {
+		name string
+		path string
+		form url.Values
+	}{
+		{"penyetoran", "/dashboard/laporan/queue_export_pdf/penyetoran", url.Values{"min_date": {"2026-07-01"}, "max_date": {"2026-07-31"}, "kecamatan": {"Bekasi Selatan"}}},
+		{"jenis_sampah", "/dashboard/laporan/queue_export_pdf/jenis_sampah", url.Values{"min_date": {"2026-07-01"}, "max_date": {"2026-07-31"}}},
+	} {
+		wQ := postForm(tc.path, tc.form)
+		if wQ.Code != http.StatusOK {
+			t.Fatalf("%s queue failed (%d): %s", tc.name, wQ.Code, wQ.Body.String())
+		}
+		var qResp struct {
+			JobID int64 `json:"job_id"`
+		}
+		if err := json.Unmarshal(wQ.Body.Bytes(), &qResp); err != nil || qResp.JobID <= 0 {
+			t.Fatalf("%s invalid queue response: %s", tc.name, wQ.Body.String())
+		}
+
+		// Before worker runs -> pending
+		wPending := getAuth(fmt.Sprintf("/dashboard/laporan/export_pdf_status/%d", qResp.JobID))
+		if !strings.Contains(wPending.Body.String(), `"pending"`) {
+			t.Fatalf("%s expected pending status before worker, got: %s", tc.name, wPending.Body.String())
+		}
+
+		// Worker picks up and renders PDF
+		if n := pdfWorker.ProcessBatch(context.Background()); n != 1 {
+			t.Fatalf("%s expected pdfWorker to process 1 job, got %d", tc.name, n)
+		}
+
+		// After worker runs -> done
+		wDone := getAuth(fmt.Sprintf("/dashboard/laporan/export_pdf_status/%d", qResp.JobID))
+		if !strings.Contains(wDone.Body.String(), `"done"`) {
+			t.Fatalf("%s expected done status after worker, got: %s", tc.name, wDone.Body.String())
+		}
+
+		// Preview mode (default) -> inline application/pdf
+		wPrev := getAuth(fmt.Sprintf("/dashboard/laporan/download_export_pdf/%d", qResp.JobID))
+		if wPrev.Code != http.StatusOK || wPrev.Header().Get("Content-Type") != "application/pdf" ||
+			!strings.HasPrefix(wPrev.Header().Get("Content-Disposition"), "inline;") ||
+			!strings.HasPrefix(wPrev.Body.String(), "%PDF-") {
+			t.Fatalf("%s preview failed: code=%d ct=%q cd=%q len=%d", tc.name, wPrev.Code, wPrev.Header().Get("Content-Type"), wPrev.Header().Get("Content-Disposition"), wPrev.Body.Len())
+		}
+
+		// Download mode (?download=1) -> attachment application/pdf
+		wDl := getAuth(fmt.Sprintf("/dashboard/laporan/download_export_pdf/%d?download=1", qResp.JobID))
+		if wDl.Code != http.StatusOK || !strings.HasPrefix(wDl.Header().Get("Content-Disposition"), "attachment;") {
+			t.Fatalf("%s download mode failed: code=%d cd=%q", tc.name, wDl.Code, wDl.Header().Get("Content-Disposition"))
 		}
 	}
 }

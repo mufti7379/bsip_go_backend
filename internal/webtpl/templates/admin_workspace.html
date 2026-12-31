@@ -103,7 +103,7 @@
 </div>
 
 {{template "admin_scripts" .}}
-<script src="/assets/js/pages/pdf-export-preview.js"></script>
+<script src="/assets/js/pages/pdf-export-preview.js?v=20261231"></script>
 
 <script>
 (function () {
@@ -468,8 +468,9 @@
                     },
                     dataSrc: function (json) {
                         var rows = json.data || [];
+                        var sum = json.summary || null;
                         var elRows = document.getElementById('card-total-rows');
-                        if (elRows) elRows.textContent = fmtNum(json.recordsFiltered || rows.length, 0);
+                        if (elRows) elRows.textContent = fmtNum(json.recordsFiltered != null ? json.recordsFiltered : rows.length, 0);
 
                         var sumB = 0, sumN = 0, sumS = 0;
                         rows.forEach(r => {
@@ -478,11 +479,20 @@
                             sumS += Number(r.jumlah_setor ?? r.jumlah_sesi ?? 0);
                         });
                         var elB = document.getElementById('card-total-berat');
-                        if (elB) elB.textContent = fmtNum(sumB, 2) + ' Kg';
+                        if (elB) {
+                            var apiB = sum ? (sum.total_berat ?? sum.total_kg) : null;
+                            elB.textContent = (apiB != null ? apiB : fmtNum(sumB, 2)) + ' Kg';
+                        }
                         var elN = document.getElementById('card-total-nilai');
-                        if (elN) elN.textContent = 'Rp ' + fmtNum(sumN, 0);
+                        if (elN) {
+                            var apiN = sum ? (sum.total_nilai ?? sum.total_tabungan) : null;
+                            elN.textContent = 'Rp ' + (apiN != null ? apiN : fmtNum(sumN, 0));
+                        }
                         var elS = document.getElementById('card-total-setor');
-                        if (elS) elS.textContent = fmtNum(sumS, 0) + ' Sesi';
+                        if (elS) {
+                            var apiS = sum ? (sum.total_setor ?? sum.total_sesi) : null;
+                            elS.textContent = fmtNum(apiS != null ? apiS : sumS, 0) + ' Sesi';
+                        }
                         return rows;
                     }
                 },

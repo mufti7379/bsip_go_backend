@@ -446,6 +446,24 @@ func safeOrderExpr(reportType, col, dir string) string {
 
 func (r *MySQLReportRepo) computeSummary(ctx context.Context, reportType, baseSQL string, args []any) map[string]any {
 	switch reportType {
+	case "penyetoran":
+		var tSesi int
+		var tBerat, tTab float64
+		_ = r.db.QueryRowContext(ctx,
+			`SELECT COUNT(*), COALESCE(SUM(total_berat_all),0), COALESCE(SUM(total_tabungan_all),0) FROM (`+baseSQL+`) t`,
+			args...).Scan(&tSesi, &tBerat, &tTab)
+		return map[string]any{
+			"total_setor": tSesi, "total_berat": FormatIDNumber(tBerat, 2), "total_tabungan": FormatIDNumber(tTab, 0),
+		}
+	case "rekap_lapak":
+		var tRows, tSetor int
+		var tBerat, tNilai float64
+		_ = r.db.QueryRowContext(ctx,
+			`SELECT COUNT(*), COALESCE(SUM(jumlah_setor),0), COALESCE(SUM(total_berat),0), COALESCE(SUM(total_nilai),0) FROM (`+baseSQL+`) t`,
+			args...).Scan(&tRows, &tSetor, &tBerat, &tNilai)
+		return map[string]any{
+			"total_rows": tRows, "total_setor": tSetor, "total_berat": FormatIDNumber(tBerat, 2), "total_nilai": FormatIDNumber(tNilai, 0),
+		}
 	case "rekap_bsu_list":
 		var jBsu, jAktif, tSesi int
 		var tKg float64
