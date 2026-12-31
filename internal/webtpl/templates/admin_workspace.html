@@ -88,26 +88,22 @@
     </div>
 </div>
 
-<!-- Modal Progress Export PDF Asinkron (gaya CI4 partials/pdf_export_modal) -->
-<div class="modal fade" id="pdfExportModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
+<!-- Modal Preview & Progress Export PDF Asinkron (exact CI4 partials/pdf_export_modal) -->
+<div class="modal fade" id="modalPdfExportPreview" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title"><i class="ri-file-pdf-line text-danger me-1"></i> Export PDF Laporan</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                <h5 class="modal-title"><i class="ri-file-pdf-line me-1 text-danger"></i> Export PDF</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body text-center py-4">
-                <div id="pdfModalSpinner" class="spinner-border text-primary mb-3" role="status"></div>
-                <p id="pdfModalMsg" class="mb-2 fw-medium">Mengantrekan export PDF...</p>
-                <a id="pdfDownloadBtn" href="#" class="btn btn-success d-none" target="_blank">
-                    <i class="ri-download-2-line me-1"></i> Unduh PDF
-                </a>
-            </div>
+            <div class="modal-body" id="pdfExportModalBody"></div>
+            <div class="modal-footer" id="pdfExportModalFooter"></div>
         </div>
     </div>
 </div>
 
 {{template "admin_scripts" .}}
+<script src="/assets/js/pages/pdf-export-preview.js"></script>
 
 <script>
 (function () {
@@ -185,59 +181,6 @@
             });
             if (typeof attachPageJump === 'function') attachPageJump(dt);
         }
-    }
-
-    function startAsyncPdf(pdfType, minDate, maxDate, kecamatan, kelurahan, rw) {
-        var modalEl = document.getElementById('pdfExportModal');
-        var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-        var spinner = document.getElementById('pdfModalSpinner');
-        var msg = document.getElementById('pdfModalMsg');
-        var dlBtn = document.getElementById('pdfDownloadBtn');
-
-        spinner.classList.remove('d-none');
-        dlBtn.classList.add('d-none');
-        msg.textContent = 'Mengantrekan export PDF ke worker Go...';
-        modal.show();
-
-        var body = new URLSearchParams({
-            min_date: minDate || '', max_date: maxDate || '',
-            kecamatan: kecamatan || '', kelurahan: kelurahan || '', rw: rw || ''
-        });
-        fetch('/dashboard/laporan/queue_export_pdf/' + pdfType, {
-            method: 'POST',
-            headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF },
-            body: body
-        }).then(async r => ({ ok: r.ok, data: await r.json() }))
-          .then(({ ok, data }) => {
-              if (!ok) {
-                  spinner.classList.add('d-none');
-                  msg.textContent = data.message || 'Gagal mengantrekan export PDF.';
-                  return;
-              }
-              var jobId = data.job_id;
-              function poll() {
-                  fetch('/dashboard/laporan/export_pdf_status/' + jobId, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
-                      .then(r => r.json())
-                      .then(st => {
-                          if (st.status === 'done') {
-                              spinner.classList.add('d-none');
-                              msg.textContent = 'PDF siap diunduh (' + (st.filename || 'Laporan.pdf') + ').';
-                              dlBtn.href = '/dashboard/laporan/download_export_pdf/' + jobId;
-                              dlBtn.classList.remove('d-none');
-                          } else if (st.status === 'failed') {
-                              spinner.classList.add('d-none');
-                              msg.textContent = 'Gagal membuat PDF: ' + (st.error_message || 'Error worker');
-                          } else {
-                              msg.textContent = 'Memproses PDF (Job #' + jobId + ', status: ' + st.status + ')...';
-                              setTimeout(poll, 1500);
-                          }
-                      });
-              }
-              poll();
-          }).catch(() => {
-              spinner.classList.add('d-none');
-              msg.textContent = 'Terjadi kesalahan jaringan saat menghubungi server.';
-          });
     }
 
     const canSeeFinance = DATA.can_see_finance !== false;
@@ -349,6 +292,7 @@
         "admin/rekap_bsu": {
             url: "/dashboard/laporan/rekap_bsu_data",
             pdf: "rekap_bsu_list",
+            requireKecamatan: false,
             showWilayah: true,
             showStatus: true,
             cards: [
@@ -392,6 +336,7 @@
         "admin/rekap_kecamatan": {
             url: "/dashboard/laporan/rekap_kecamatan_data",
             pdf: "rekap_kecamatan",
+            requireKecamatan: false,
             showWilayah: false,
             cards: [
                 { id: "card-total-rows", title: "Jumlah Kecamatan", value: "0", desc: "Ada Aktivitas Setor", icon: "ri-map-pin-line", color: "text-primary" },
@@ -443,6 +388,7 @@
                     ${(v === 'admin/totalpenyetoran' && DATA.can_import) ? '<button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalImportPenyetoran"><i class="ri-file-excel-2-line me-1"></i>Import Excel</button>' : ''}
                 </div>
             </div>
+            <div id="pdf-export-summary" class="d-none"></div>
             <div class="table-responsive">
                 <table id="reportServerTable" class="table table-hover table-centered dt-responsive nowrap" style="width:100%;">
                     <thead class="table-light"></thead>
@@ -561,6 +507,8 @@
             document.getElementById('btn-reset').onclick = () => {
                 ['f-min','f-max','f-kec','f-kel','f-rw','f-bsu','f-lapak','f-status'].forEach(id => { var el = document.getElementById(id); if (el) el.value = ''; });
                 if (typeof window.__resetWilayahAPI === 'function') window.__resetWilayahAPI();
+                var sumEl = document.getElementById('pdf-export-summary');
+                if (sumEl) { sumEl.classList.add('d-none'); sumEl.innerHTML = ''; }
                 dt.search('').ajax.reload();
             };
 
@@ -593,14 +541,28 @@
             });
         }
         if (spec.pdf) {
-            document.getElementById('btn-pdf').onclick = () => startAsyncPdf(
-                spec.pdf,
-                document.getElementById('f-min')?.value || '',
-                document.getElementById('f-max')?.value || '',
-                document.getElementById('f-kec')?.value || '',
-                document.getElementById('f-kel')?.value || '',
-                document.getElementById('f-rw')?.value || ''
-            );
+            document.getElementById('btn-pdf').onclick = () => {
+                if (typeof window.pdfShowExportSummary !== 'function') return;
+                window.pdfShowExportSummary({
+                    dataUrl: spec.url,
+                    queueUrl: '/dashboard/laporan/queue_export_pdf/' + spec.pdf,
+                    statusUrl: '/dashboard/laporan/export_pdf_status',
+                    downloadUrl: '/dashboard/laporan/download_export_pdf',
+                    csrfName: 'etos_csrf_token',
+                    csrfHash: CSRF,
+                    summaryContainer: '#pdf-export-summary',
+                    requireKecamatan: spec.requireKecamatan !== false,
+                    filters: {
+                        min_date:  document.getElementById('f-min')?.value || '',
+                        max_date:  document.getElementById('f-max')?.value || '',
+                        id_bsu:    document.getElementById('f-bsu')?.value || '',
+                        kecamatan: document.getElementById('f-kec')?.value || '',
+                        kelurahan: document.getElementById('f-kel')?.value || '',
+                        rw:        document.getElementById('f-rw')?.value || '',
+                        status:    document.getElementById('f-status')?.value || ''
+                    }
+                });
+            };
         }
         return;
     }
@@ -614,14 +576,15 @@
         root.innerHTML = `
             <div class="d-flex justify-content-between align-items-end mb-3 flex-wrap gap-2">
                 <form method="GET" action="/dashboard/laporan/jenis_sampah" class="d-flex gap-2 align-items-end flex-wrap">
-                    <div><label class="form-label font-size-13 text-muted mb-1">Dari Tanggal:</label><input type="date" name="start_date" value="${esc(DATA.start_date)}" class="form-control form-control-sm"></div>
-                    <div><label class="form-label font-size-13 text-muted mb-1">Sampai Tanggal:</label><input type="date" name="end_date" value="${esc(DATA.end_date)}" class="form-control form-control-sm"></div>
+                    <div><label class="form-label font-size-13 text-muted mb-1">Dari Tanggal:</label><input id="js-start-date" type="date" name="start_date" value="${esc(DATA.start_date)}" class="form-control form-control-sm"></div>
+                    <div><label class="form-label font-size-13 text-muted mb-1">Sampai Tanggal:</label><input id="js-end-date" type="date" name="end_date" value="${esc(DATA.end_date)}" class="form-control form-control-sm"></div>
                     <button type="submit" class="btn btn-primary btn-sm"><i class="ri-filter-line me-1"></i>Terapkan</button>
                 </form>
-                <a class="btn btn-danger btn-sm" target="_blank" href="/dashboard/laporan/export_pdf_rekap_sampah?start_date=${encodeURIComponent(DATA.start_date || '')}&end_date=${encodeURIComponent(DATA.end_date || '')}">
+                <button type="button" id="btn-pdf-jenis-sampah" class="btn btn-danger btn-sm">
                     <i class="ri-file-pdf-line me-1"></i> Export PDF Rekap Sampah
-                </a>
-            </div>` + renderBootstrapTable("jenisSampahTable", DATA.list_sampah || [], [
+                </button>
+            </div>
+            <div id="pdf-jenis-alert" class="d-none"></div>` + renderBootstrapTable("jenisSampahTable", DATA.list_sampah || [], [
                 { key: "jenis_sampah", title: "Jenis Sampah", render: r => `<span class="badge ${String(r.jenis_sampah).toLowerCase()==='organik' ? 'bg-success-subtle text-success' : 'bg-primary-subtle text-primary'}">${esc(r.jenis_sampah)}</span>` },
                 { key: "tipe_sampah", title: "Tipe Sampah" },
                 { key: "nama_sampah", title: "Nama Sampah" },
@@ -630,6 +593,33 @@
                 { key: "total_nilai", title: "Total Nilai (Rp)", cls: "text-end fw-semibold text-success", render: r => 'Rp ' + fmtNum(r.total_nilai, 0) }
             ]);
         initClientDT("#jenisSampahTable");
+        document.getElementById('btn-pdf-jenis-sampah').onclick = function () {
+            var sd = document.getElementById('js-start-date')?.value || '';
+            var ed = document.getElementById('js-end-date')?.value || '';
+            var box = document.getElementById('pdf-jenis-alert');
+            if ((sd && !ed) || (!sd && ed)) {
+                var msg = 'Lengkapi kedua rentang tanggal (Dari Tanggal dan Sampai Tanggal) atau kosongkan keduanya untuk export semua periode.';
+                box.className = 'alert alert-warning alert-dismissible fade show mb-3';
+                box.innerHTML = '<i class="ri-error-warning-line me-1"></i> ' + msg + '<button type="button" class="btn-close" data-bs-dismiss="alert"></button>';
+                if (typeof Swal !== 'undefined') Swal.fire({ icon: 'warning', title: 'Filter Belum Lengkap', text: msg, confirmButtonText: 'Mengerti', confirmButtonColor: '#0f9cf3' });
+                return;
+            }
+            if (sd && ed && sd > ed) {
+                var msg2 = 'Rentang tanggal tidak valid: "Dari Tanggal" tidak boleh lebih besar dari "Sampai Tanggal".';
+                box.className = 'alert alert-warning alert-dismissible fade show mb-3';
+                box.innerHTML = '<i class="ri-error-warning-line me-1"></i> ' + msg2 + '<button type="button" class="btn-close" data-bs-dismiss="alert"></button>';
+                if (typeof Swal !== 'undefined') Swal.fire({ icon: 'warning', title: 'Rentang Tanggal Tidak Valid', text: msg2, confirmButtonText: 'Mengerti', confirmButtonColor: '#0f9cf3' });
+                return;
+            }
+            box.className = 'd-none';
+            box.innerHTML = '';
+            var previewUrl = '/dashboard/laporan/export_pdf_rekap_sampah?start_date=' + encodeURIComponent(sd) + '&end_date=' + encodeURIComponent(ed);
+            if (typeof window.pdfOpenPreviewModal === 'function') {
+                window.pdfOpenPreviewModal(previewUrl, previewUrl + '&download=1', 'Preview Export PDF — Rekap Jenis Sampah');
+            } else {
+                window.open(previewUrl, '_blank');
+            }
+        };
         return;
     }
 

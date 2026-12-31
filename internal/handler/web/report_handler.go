@@ -118,7 +118,12 @@ func (h *ReportHandler) ExportPDFRekapSampah(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal merender PDF."})
 		return
 	}
-	c.Header("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, built.Filename))
+	disp := "inline"
+	if c.Query("download") == "1" {
+		disp = "attachment"
+	}
+	c.Header("Content-Disposition", fmt.Sprintf(`%s; filename="%s"`, disp, built.Filename))
+	c.Header("Cache-Control", "private, max-age=300")
 	c.Data(http.StatusOK, "application/pdf", built.Bytes)
 }
 

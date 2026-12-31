@@ -80,23 +80,19 @@ func (h *PDFExportHandler) Download(c *gin.Context) {
 		return
 	}
 
-	key := fmt.Sprintf("pdf_exports/%d.pdf", job.ID)
-	if h.storage != nil && h.storage.IsCloudConfigured() {
-		url, err := h.storage.GetSignedURL(c.Request.Context(), key)
-		if err != nil {
-			c.AbortWithStatus(http.StatusNotFound)
-			return
-		}
-		c.Redirect(http.StatusFound, url)
-		return
-	}
-
 	if h.storage == nil {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
+	key := fmt.Sprintf("pdf_exports/%d.pdf", job.ID)
 	raw, err := h.storage.DownloadObject(c.Request.Context(), key)
 	if err != nil {
+		if h.storage.IsCloudConfigured() {
+			if url, uErr := h.storage.GetSignedURL(c.Request.Context(), key); uErr == nil {
+				c.Redirect(http.StatusFound, url)
+				return
+			}
+		}
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
@@ -104,6 +100,11 @@ func (h *PDFExportHandler) Download(c *gin.Context) {
 	if job.ResultFilename != nil && *job.ResultFilename != "" {
 		name = safeFilenameRe.ReplaceAllString(*job.ResultFilename, "_")
 	}
-	c.Header("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, name))
+	disp := "inline"
+	if c.Query("download") == "1" {
+		disp = "attachment"
+	}
+	c.Header("Content-Disposition", fmt.Sprintf(`%s; filename="%s"`, disp, name))
+	c.Header("Cache-Control", "private, max-age=300")
 	c.Data(http.StatusOK, "application/pdf", raw)
 }

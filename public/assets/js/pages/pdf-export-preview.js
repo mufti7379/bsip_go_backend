@@ -34,20 +34,61 @@
         $footer.html('<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>');
     }
 
-    function showPdfReady(config, jobId) {
+    function openPdfPreviewModal(previewUrl, downloadUrl, titleText) {
         resetModalSize();
-        let $body = $('#pdfExportModalBody');
+        let $modal  = $('#modalPdfExportPreview');
+        let $body   = $('#pdfExportModalBody');
         let $footer = $('#pdfExportModalFooter');
-        let url = config.downloadUrl + '/' + jobId;
+        if (titleText) {
+            $modal.find('.modal-title').html('<i class="ri-file-pdf-line me-1 text-danger"></i> ' + $('<div>').text(titleText).html());
+        } else {
+            $modal.find('.modal-title').html('<i class="ri-file-pdf-line me-1 text-danger"></i> Preview Export PDF');
+        }
 
-        $('#modalPdfExportPreview .modal-dialog')
+        $modal.find('.modal-dialog')
             .removeClass('modal-lg modal-dialog-centered')
             .addClass('modal-xl modal-dialog-scrollable');
-        $body.html('<iframe src="' + url + '" style="width:100%; height:75vh; border:0;"></iframe>');
+
+        $body.html(
+            '<div class="position-relative" style="min-height:75vh;">' +
+                '<div id="pdfIframeLoading" class="position-absolute top-50 start-50 translate-middle text-center">' +
+                    '<div class="spinner-border text-danger" role="status"></div>' +
+                    '<p class="mt-2 mb-0 small text-muted">Memuat preview PDF...</p>' +
+                '</div>' +
+                '<iframe id="pdfPreviewFrame" src="' + previewUrl + '" style="width:100%; height:75vh; border:1px solid #e9ecef; border-radius:6px; background:#525659;"></iframe>' +
+            '</div>'
+        );
+        $('#pdfPreviewFrame').on('load', function () {
+            $('#pdfIframeLoading').fadeOut(150);
+        });
+
+        let dlHref = downloadUrl || (previewUrl + (previewUrl.indexOf('?') >= 0 ? '&download=1' : '?download=1'));
         $footer.html(
             '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>' +
-            '<a href="' + url + '" target="_blank" class="btn btn-danger"><i class="ri-download-line me-1"></i> Unduh PDF</a>'
+            '<button type="button" class="btn btn-primary" id="btn-print-pdf-preview"><i class="ri-printer-line me-1"></i> Cetak PDF</button>' +
+            '<a href="' + dlHref + '" class="btn btn-danger"><i class="ri-download-line me-1"></i> Unduh PDF</a>'
         );
+        $footer.off('click', '#btn-print-pdf-preview').on('click', '#btn-print-pdf-preview', function () {
+            let frame = document.getElementById('pdfPreviewFrame');
+            try {
+                if (frame && frame.contentWindow) {
+                    frame.contentWindow.focus();
+                    frame.contentWindow.print();
+                    return;
+                }
+            } catch (e) {}
+            window.open(previewUrl, '_blank');
+        });
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalPdfExportPreview')).show();
+    }
+
+    window.pdfOpenPreviewModal = openPdfPreviewModal;
+
+    function showPdfReady(config, jobId) {
+        let previewUrl  = config.downloadUrl + '/' + jobId;
+        let downloadUrl = previewUrl + '?download=1';
+        openPdfPreviewModal(previewUrl, downloadUrl, 'Preview Export PDF');
     }
 
     function pollStatus(config, jobId, attempt) {
@@ -116,8 +157,33 @@
                 ? 'Pilih Kecamatan spesifik (bukan "Semua Kecamatan") dan rentang tanggal (Dari Tanggal dan Sampai Tanggal) dulu sebelum export PDF.'
                 : 'Pilih rentang tanggal (Dari Tanggal dan Sampai Tanggal) dulu sebelum export PDF.';
             $wrap.removeClass('d-none').html(
-                '<div class="alert alert-warning mb-3"><i class="ri-error-warning-line me-1"></i> ' + pesan + '</div>'
+                '<div class="alert alert-warning alert-dismissible fade show mb-3" role="alert">' +
+                    '<i class="ri-error-warning-line me-1"></i> ' + pesan +
+                    '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>' +
+                '</div>'
             );
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Filter Belum Lengkap',
+                    text: pesan,
+                    confirmButtonText: 'Mengerti',
+                    confirmButtonColor: '#0f9cf3'
+                });
+            }
+            return;
+        }
+        if (config.filters.min_date > config.filters.max_date) {
+            let pesanTgl = 'Rentang tanggal tidak valid: "Dari Tanggal" tidak boleh lebih besar dari "Sampai Tanggal".';
+            $wrap.removeClass('d-none').html(
+                '<div class="alert alert-warning alert-dismissible fade show mb-3" role="alert">' +
+                    '<i class="ri-error-warning-line me-1"></i> ' + pesanTgl +
+                    '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>' +
+                '</div>'
+            );
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({ icon: 'warning', title: 'Rentang Tanggal Tidak Valid', text: pesanTgl, confirmButtonText: 'Mengerti', confirmButtonColor: '#0f9cf3' });
+            }
             return;
         }
 
