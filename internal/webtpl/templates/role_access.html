@@ -1,3 +1,27 @@
+{{define "role_submenu_checkboxes"}}
+{{$roleID := .roleID}}
+{{$subMap := .subMap}}
+{{$level := .level}}
+{{$pad := mul $level 20}}
+{{range .items}}
+<div class="d-flex align-items-center mb-2" style="padding-left: {{$pad}}px;">
+    <div class="form-check">
+        <input type="checkbox" class="form-check-input submenu-access"
+            id="submenu{{.ID}}"
+            data-role="{{$roleID}}"
+            data-submenu="{{.ID}}"
+            {{if index $subMap .ID}}checked{{end}}>
+        <label for="submenu{{.ID}}" class="form-check-label">
+            {{.Title}} {{if and .URL (ne .URL "#")}}<small class="text-muted">({{.URL}})</small>{{end}}
+        </label>
+    </div>
+</div>
+{{if gt (len .Children) 0}}
+    {{template "role_submenu_checkboxes" (dict "items" .Children "roleID" $roleID "subMap" $subMap "level" (inc $level))}}
+{{end}}
+{{end}}
+{{end}}
+
 {{template "admin_header" .}}
 {{template "admin_topbar" .}}
 {{template "admin_sidebar" .}}
@@ -5,43 +29,104 @@
 <div class="main-content">
     <div class="page-content">
         <div class="container-fluid">
-            <div class="row mb-3">
-                <div class="col-12">
-                    <div class="page-title-box d-sm-flex align-items-center justify-content-between">
-                        <h4 class="mb-sm-0">Role Access: {{if .role}}{{.role.Role}}{{end}}</h4>
-                        <a href="/system/role" class="btn btn-light btn-sm"><i class="ri-arrow-left-line me-1"></i>Kembali ke Role</a>
-                    </div>
-                </div>
+
+            <div class="d-flex align-items-center justify-content-between mb-4">
+                <h4 class="mb-0">Role : <span class="text-primary">{{if .role}}{{.role.Role}}{{else}}-{{end}}</span></h4>
+                <a href="/system/role" class="btn btn-light btn-sm"><i class="ri-arrow-left-line me-1"></i>Kembali ke Role</a>
             </div>
 
-            <div class="row g-3">
-                {{$roleID := 0}}{{if .role}}{{$roleID = .role.ID}}{{end}}
-                {{range .menuAccess}}
-                <div class="col-md-6">
-                    <div class="card shadow-sm mb-0">
-                        <div class="card-header bg-light d-flex justify-content-between align-items-center">
-                            <strong>{{.Menu}}</strong>
-                            <div class="form-check form-switch mb-0">
-                                <input class="form-check-input menu-access" type="checkbox" data-role="{{$roleID}}" data-menu="{{.ID}}">
-                            </div>
-                        </div>
-                        <div class="card-body py-2">
-                            {{range .SubmenuTree}}
-                            <div class="form-check py-1 d-flex justify-content-between align-items-center">
-                                <label class="form-check-label">{{.Title}} <small class="text-muted">({{.URL}})</small></label>
-                                <input class="form-check-input submenu-access" type="checkbox" data-role="{{$roleID}}" data-submenu="{{.ID}}">
-                            </div>
-                            {{end}}
-                        </div>
+            <div id="alert-container" style="position: fixed; top: 80px; right: 20px; z-index: 9999; width: 300px;"></div>
+
+            {{$roleID := 0}}{{if .role}}{{$roleID = .role.ID}}{{end}}
+            {{$menuMap := .grantedMenus}}
+            {{$subMap := .grantedSubmenus}}
+
+            {{range .menuAccess}}
+            <div class="card mb-3 border-0 shadow-sm">
+                <div class="card-header bg-light d-flex align-items-center justify-content-between">
+                    <div class="form-check m-0">
+                        <input type="checkbox" class="form-check-input menu-access"
+                            id="menu{{.ID}}"
+                            data-role="{{$roleID}}"
+                            data-menu="{{.ID}}"
+                            {{if index $menuMap .ID}}checked{{end}}>
+                        <label for="menu{{.ID}}" class="form-check-label fw-bold">{{.Menu}}</label>
                     </div>
+                    <span class="badge bg-primary-subtle text-primary">Main Menu</span>
                 </div>
-                {{end}}
+
+                <div class="card-body pt-3">
+                    {{if gt (len .SubmenuTree) 0}}
+                        {{template "role_submenu_checkboxes" (dict "items" .SubmenuTree "roleID" $roleID "subMap" $subMap "level" 1)}}
+                    {{else}}
+                        <em class="text-muted ms-3">Tidak ada submenu</em>
+                    {{end}}
+                </div>
             </div>
+            {{end}}
+
         </div>
     </div>
     {{template "admin_footer" .}}
 </div>
 </div>
+
 {{template "admin_scripts" .}}
+<script>
+$(document).ready(function () {
+    let csrfName = '{{.csrf_field_name}}';
+    let csrfHash = '{{.csrf_token}}';
+
+    $(document).off('change', '.menu-access, .submenu-access').on('change', '.menu-access, .submenu-access', function (e) {
+        e.stopImmediatePropagation();
+        const $this = $(this);
+        const isSub = $this.hasClass('submenu-access');
+        const payload = {
+            roleId: $this.data('role'),
+            menuId: $this.data('menu'),
+            submenuId: $this.data('submenu'),
+            [csrfName]: csrfHash
+        };
+        const targetUrl = isSub ? '/system/role/change-submenu-access' : '/system/role/change-access';
+
+        $.ajax({
+            url: targetUrl,
+            type: 'POST',
+            dataType: 'json',
+            headers: { 'X-CSRF-TOKEN': csrfHash },
+            data: payload,
+            success: function (res) {
+                if (res.csrf_hash) csrfHash = res.csrf_hash;
+                if (res.status === 'success' || res.status === true) {
+                    if (window.showToast) window.showToast('success', res.message || 'Akses diperbarui');
+                    // Sinkronkan seluruh checkbox submenu di dalam card yang sama saat Main Menu diubah (persis CI4)
+                    if (!isSub) {
+                        const checked = $this.is(':checked');
+                        $this.closest('.card').find('.submenu-access').each(function () {
+                            const $sub = $(this);
+                            if ($sub.is(':checked') !== checked) {
+                                $sub.prop('checked', checked);
+                                $.ajax({
+                                    url: '/system/role/change-submenu-access',
+                                    type: 'POST',
+                                    dataType: 'json',
+                                    headers: { 'X-CSRF-TOKEN': csrfHash },
+                                    data: { roleId: $sub.data('role'), submenuId: $sub.data('submenu'), [csrfName]: csrfHash },
+                                    success: function (sr) { if (sr.csrf_hash) csrfHash = sr.csrf_hash; }
+                                });
+                            }
+                        });
+                    }
+                } else {
+                    if (window.showToast) window.showToast('error', res.message || 'Gagal memperbarui akses');
+                }
+            },
+            error: function () {
+                if (window.showToast) window.showToast('error', 'Terjadi kesalahan koneksi server.');
+            }
+        });
+    });
+});
+</script>
 </body>
 </html>

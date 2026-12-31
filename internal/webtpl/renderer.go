@@ -160,6 +160,7 @@ func NewRenderer() (*Renderer, error) {
 		},
 		"yearNow": func() int { return time.Now().Year() },
 		"inc":     func(i int) int { return i + 1 },
+		"mul":     func(a, b int) int { return a * b },
 	}
 	t, err := template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")
 	if err != nil {

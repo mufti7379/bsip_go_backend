@@ -29,6 +29,11 @@ type RBACRepository interface {
 	GetActionPermissions(ctx context.Context, roleID int, uri string) (domain.ActionPermissions, error)
 }
 
+// RoleAccessLister is implemented by MySQLRBACRepo to hydrate checked states on /system/role/access/:id.
+type RoleAccessLister interface {
+	GetRoleAccessMaps(ctx context.Context, roleID int) (map[int]bool, map[int]bool, error)
+}
+
 type MySQLRBACRepo struct {
 	db *sql.DB
 }
@@ -188,6 +193,37 @@ func (r *MySQLRBACRepo) GetFullSidebarTree(ctx context.Context) ([]domain.Menu, 
 		menus[i].SubmenuTree = buildSubmenuTree(byMenu[menus[i].ID], nil)
 	}
 	return menus, nil
+}
+
+func (r *MySQLRBACRepo) GetRoleAccessMaps(ctx context.Context, roleID int) (map[int]bool, map[int]bool, error) {
+	menuMap := make(map[int]bool)
+	subMap := make(map[int]bool)
+
+	mRows, err := r.db.QueryContext(ctx, `SELECT menu_id FROM user_access_menu WHERE role_id = ?`, roleID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for mRows.Next() {
+		var mid int
+		if err := mRows.Scan(&mid); err == nil {
+			menuMap[mid] = true
+		}
+	}
+	mRows.Close()
+
+	sRows, err := r.db.QueryContext(ctx, `SELECT submenu_id FROM user_access_submenu WHERE role_id = ?`, roleID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for sRows.Next() {
+		var sid int
+		if err := sRows.Scan(&sid); err == nil {
+			subMap[sid] = true
+		}
+	}
+	sRows.Close()
+
+	return menuMap, subMap, nil
 }
 
 func (r *MySQLRBACRepo) ToggleMenuAccess(ctx context.Context, roleID, menuID int) (bool, error) {

@@ -70,11 +70,20 @@ func (h *SystemHandler) RoleAccess(c *gin.Context) {
 	roleID, _ := strconv.Atoi(c.Param("id"))
 	role, _ := h.rbac.FindRoleByID(c.Request.Context(), roleID)
 	menus, _ := h.rbac.GetFullSidebarTree(c.Request.Context())
+	menuMap := make(map[int]bool)
+	subMap := make(map[int]bool)
+	if lister, ok := h.rbac.(repository.RoleAccessLister); ok {
+		if mm, sm, err := lister.GetRoleAccessMaps(c.Request.Context(), roleID); err == nil {
+			menuMap, subMap = mm, sm
+		}
+	}
 	webtpl.Respond(c, http.StatusOK, gin.H{
-		"view":       "admin/role_access",
-		"title":      "Role Access",
-		"role":       role,
-		"menuAccess": menus,
+		"view":            "admin/role_access",
+		"title":           "Role Access",
+		"role":            role,
+		"menuAccess":      menus,
+		"grantedMenus":    menuMap,
+		"grantedSubmenus": subMap,
 	})
 }
 
