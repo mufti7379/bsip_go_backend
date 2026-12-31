@@ -17,11 +17,13 @@ func RenderMobileLaporanPDF(header *domain.PenimbanganHeader, detail *domain.Mob
 	doc.SetMargins(14, 14, 14)
 	doc.AddPage()
 
+	DrawKopSurat(doc)
+
 	// Title
-	doc.SetFont("Arial", "B", 14)
-	doc.CellFormat(0, 8, "LAPORAN PENIMBANGAN BANK SAMPAH UNIT (BSIP)", "", 1, "C", false, 0, "")
-	doc.SetFont("Arial", "", 10)
-	doc.CellFormat(0, 6, fmt.Sprintf("ID Laporan #%d  |  Tanggal: %s", header.ID, header.TglPenimbangan), "", 1, "C", false, 0, "")
+	doc.SetFont("Arial", "B", 12.5)
+	doc.CellFormat(0, 7, "BUKTI PENIMBANGAN SAMPAH", "", 1, "C", false, 0, "")
+	doc.SetFont("Arial", "", 9.5)
+	doc.CellFormat(0, 5.5, fmt.Sprintf("No. Transaksi: #%d  |  Tanggal: %s", header.ID, header.TglPenimbangan), "", 1, "C", false, 0, "")
 	doc.Ln(4)
 
 	// Metadata block

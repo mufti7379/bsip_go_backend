@@ -21,15 +21,17 @@ func RenderJenisSampahPDF(rows []repository.JenisSampahRow, startDate, endDate s
 	doc.SetMargins(12, 12, 12)
 	doc.AddPage()
 
-	doc.SetFont("Arial", "B", 13)
-	doc.CellFormat(0, 7, "LAPORAN REKAP KATEGORI & JENIS SAMPAH (BSIP)", "", 1, "C", false, 0, "")
-	doc.SetFont("Arial", "", 9)
+	DrawKopSurat(doc)
+
+	doc.SetFont("Arial", "B", 12)
+	doc.CellFormat(0, 6.5, "LAPORAN REKAP KATEGORI & JENIS SAMPAH", "", 1, "C", false, 0, "")
+	doc.SetFont("Arial", "", 8.5)
 	period := "Semua Periode"
 	if startDate != "" || endDate != "" {
 		period = fmt.Sprintf("%s s.d. %s", startDate, endDate)
 	}
-	doc.CellFormat(0, 5, "Periode: "+period+" | Dicetak: "+time.Now().Format("02/01/2006"), "", 1, "C", false, 0, "")
-	doc.Ln(4)
+	doc.CellFormat(0, 5, "Periode: "+period+"  |  Tanggal Cetak: "+time.Now().Format("02/01/2006"), "", 1, "C", false, 0, "")
+	doc.Ln(3)
 
 	headers := []struct {
 		title string
@@ -184,11 +186,13 @@ func RenderTabularReportPDF(reportType string, f repository.ReportFilter, rows [
 	doc.SetMargins(12, 12, 12)
 	doc.AddPage()
 
-	doc.SetFont("Arial", "B", 13)
-	doc.CellFormat(0, 7, spec.title, "", 1, "C", false, 0, "")
-	doc.SetFont("Arial", "", 9)
-	doc.CellFormat(0, 5, fmt.Sprintf("Periode: %s s.d. %s  |  Kecamatan: %s  |  Baris: %d",
-		f.MinDate, f.MaxDate, nonEmptyLabel(f.Kecamatan), len(rows)), "", 1, "C", false, 0, "")
+	DrawKopSurat(doc)
+
+	doc.SetFont("Arial", "B", 12)
+	doc.CellFormat(0, 6.5, spec.title, "", 1, "C", false, 0, "")
+	doc.SetFont("Arial", "", 8.5)
+	doc.CellFormat(0, 5, fmt.Sprintf("Periode: %s s.d. %s  |  Kecamatan: %s  |  Tanggal Cetak: %s  |  Baris: %d",
+		f.MinDate, f.MaxDate, nonEmptyLabel(f.Kecamatan), time.Now().Format("02/01/2006"), len(rows)), "", 1, "C", false, 0, "")
 	doc.Ln(3)
 
 	doc.SetFillColor(31, 92, 153)

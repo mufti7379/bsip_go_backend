@@ -1,9 +1,7 @@
 .env
 .env.local
 bin/
-server.exe
-photo-worker.exe
-pdf-worker.exe
+*.exe
 *.out
 writable/
 .env
