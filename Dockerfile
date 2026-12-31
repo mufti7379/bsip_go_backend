@@ -1,30 +1,35 @@
 # syntax=docker/dockerfile:1
 
 # --- Stage 1: Build all 3 static Go binaries ---
-FROM golang:1.26-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 WORKDIR /src
 
-RUN apk add --no-cache ca-certificates tzdata
-
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 
 COPY . .
-
 ENV CGO_ENABLED=0 GOOS=linux
-RUN go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server \
- && go build -trimpath -ldflags="-s -w" -o /out/photo-worker ./cmd/photo-worker \
- && go build -trimpath -ldflags="-s -w" -o /out/pdf-worker ./cmd/pdf-worker
+
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server && \
+    go build -trimpath -ldflags="-s -w" -o /out/photo-worker ./cmd/photo-worker && \
+    go build -trimpath -ldflags="-s -w" -o /out/pdf-worker ./cmd/pdf-worker
 
 # --- Stage 2: Minimal non-root runtime ---
 FROM alpine:3.21
 WORKDIR /app
 
-RUN apk add --no-cache ca-certificates tzdata wget \
- && addgroup -S bsip && adduser -S -G bsip bsip \
- && mkdir -p /app/public/uploads/user /app/public/uploads/banner /app/public/uploads/bukti \
-             /app/writable/pending_photos /app/writable/exports \
- && chown -R bsip:bsip /app
+RUN apk add --no-cache ca-certificates tzdata wget && \
+    addgroup -g 1000 -S bsip && \
+    adduser -u 1000 -S -G bsip bsip && \
+    mkdir -p /app/public/uploads/user \
+             /app/public/uploads/banner \
+             /app/public/uploads/bukti \
+             /app/writable/pending_photos \
+             /app/writable/exports && \
+    chown -R bsip:bsip /app
 
 COPY --from=builder /out/server /usr/local/bin/server
 COPY --from=builder /out/photo-worker /usr/local/bin/photo-worker
@@ -43,6 +48,6 @@ USER bsip
 EXPOSE 8080
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:${PORT}/healthz || exit 1
+    CMD wget -q --spider http://127.0.0.1:${PORT}/healthz || exit 1
 
 ENTRYPOINT ["/usr/local/bin/server"]
