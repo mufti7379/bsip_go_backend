@@ -53,37 +53,97 @@
 </div>
 </div><!-- /#layout-wrapper -->
 
-<!-- Modal Import Penyetoran Excel (gaya CI4 totalpenyetoran) -->
+<!-- Modal Import Penyetoran Excel (gaya CI4 totalpenyetoran: Upload & Preview -> Confirm) -->
 <div class="modal fade" id="modalImportPenyetoran" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog">
-        <form method="POST" action="/manage/import/penyetoran" enctype="multipart/form-data" class="modal-content">
+    <div class="modal-dialog modal-dialog-centered">
+        <form id="form-import-penyetoran" enctype="multipart/form-data" class="modal-content">
             <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
             <div class="modal-header">
-                <h5 class="modal-title"><i class="ri-file-excel-2-line text-success me-1"></i> Import Excel Penyetoran</h5>
+                <h5 class="modal-title"><i class="ri-file-excel-2-line text-success me-1"></i> Import Data Penyetoran</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <p class="small text-muted">Unduh template workbook 9-sheet resmi BSIP sebelum mengunggah data penyetoran.</p>
-                <a href="/manage/import/template/penyetoran" class="btn btn-outline-success btn-sm mb-3"><i class="ri-download-line me-1"></i>Unduh Template Penyetoran (.xlsx)</a>
-                <input type="file" name="file_excel" class="form-control" accept=".xlsx,.xls,.csv" required>
+                <div class="alert alert-info py-2 font-size-13 mb-3">
+                    <i class="ri-information-line me-1"></i>
+                    <strong>Format:</strong> satu baris = satu jenis sampah. Baris dengan <strong>ID Lapak + ID BSU + Tanggal</strong> yang sama otomatis digabung menjadi satu sesi setoran.
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Pilih File Excel <span class="text-danger">*</span></label>
+                    <input type="file" name="file_excel" id="file-excel-input" class="form-control" accept=".xlsx,.xls,.csv" required>
+                    <div class="form-text">Format: .xlsx, .xls, atau .csv</div>
+                </div>
+                <a href="/manage/import/template/penyetoran" class="btn btn-outline-secondary btn-sm w-100">
+                    <i class="ri-download-2-line me-1"></i> Download Template Excel
+                    <small class="d-block text-muted mt-1" style="font-size:10px;">Berisi tab REF_LAPAK, REF_BSU, dan REF_PRODUK untuk referensi ID</small>
+                </a>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
-                <button type="submit" class="btn btn-success">Import Data</button>
+                <button type="submit" class="btn btn-success" id="btn-upload-preview"><i class="ri-eye-line me-1"></i> Upload &amp; Preview</button>
             </div>
         </form>
     </div>
 </div>
 
-<!-- Modal Detail Penyetoran -->
+<!-- Modal Preview Import Penyetoran -->
+<div class="modal fade" id="modalPreviewPenyetoran" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="ri-file-list-3-line text-primary me-1"></i> Preview Data Import Penyetoran</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="preview-penyetoran-body"><div class="text-center py-4"><div class="spinner-border text-primary"></div></div></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="ri-close-line me-1"></i> Batal</button>
+                <button type="button" class="btn btn-success" id="btn-konfirmasi-import"><i class="ri-check-double-line me-1"></i> Konfirmasi &amp; Simpan ke Database</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Detail Penyetoran (exact CI4: foto bukti + edit/hapus detail + print) -->
 <div class="modal fade" id="modalDetailPenyetoran" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="detailPenyetoranTitle">Detail Penyetoran</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body" id="detailPenyetoranBody">Memuat detail...</div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
+                <button type="button" class="btn btn-primary" id="btn-print-detail-penyetoran"><i class="ri-printer-line me-1"></i> Print</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Edit Penyetoran (exact CI4: Tanggal + Lapak sekecamatan BSU) -->
+<div class="modal fade" id="modalEditPenyetoran" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="ri-edit-line text-warning me-1"></i> Edit Data Penyetoran</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="edit-pen-id">
+                <div class="mb-3">
+                    <label class="form-label">Tanggal Penimbangan</label>
+                    <input type="date" id="edit-pen-tgl" class="form-control">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Nama Lapak</label>
+                    <select id="edit-pen-lapak" class="form-select"><option value="">-- Pilih Lapak --</option></select>
+                    <small class="text-muted">Hanya menampilkan lapak di kecamatan/korwil BSU ini.</small>
+                </div>
+                <div id="edit-pen-alert" class="alert d-none mb-0"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                <button type="button" class="btn btn-warning" id="btn-simpan-edit-pen"><i class="ri-save-line me-1"></i> Simpan</button>
+            </div>
         </div>
     </div>
 </div>
@@ -192,11 +252,12 @@
             pdf: "rekap_bsu",
             showWilayah: true,
             cards: [
-                { id: "card-total-rows", title: "Total Baris Rekap", value: "0", desc: "BSU x Bulan Terdata", icon: "ri-home-7-line", color: "text-primary" },
-                { id: "card-total-berat", title: "Total Berat (Halaman)", value: "0 Kg", desc: "Akumulasi Berat", icon: "ri-scales-2-line", color: "text-success" },
-                { id: "card-total-nilai", title: "Total Tabungan (Halaman)", value: "Rp 0", desc: "Nilai Rekap BSU", icon: "ri-money-dollar-circle-line", color: "text-warning" },
-                { id: "card-total-setor", title: "Total Penyetoran", value: "0 Sesi", desc: "Jumlah Setor BSU", icon: "ri-archive-line", color: "text-info" }
+                { id: "card-jumlah-bsu", title: "Total BSU Aktif", value: "0", desc: "Titik Lokasi Terdata", icon: "ri-home-7-line", color: "text-primary" },
+                { id: "card-total-berat", title: "Total Berat Keseluruhan", value: "0 Kg", desc: "Akumulasi Semua BSU", icon: "ri-scales-2-line", color: "text-success" },
+                { id: "card-total-nilai", title: "Total Tabungan", value: "Rp 0", desc: "Nilai Rekap Keseluruhan", icon: "ri-money-dollar-circle-line", color: "text-warning" },
+                { id: "card-total-setor", title: "Total Penyetoran", value: "0 Sesi", desc: "Jumlah Setor Semua BSU", icon: "ri-archive-line", color: "text-info" }
             ],
+            tfoot: '<tr><td colspan="6" class="text-end">TOTAL AKUMULASI:</td><td class="text-center" id="foot-setor">0 sesi</td><td class="text-end" id="foot-berat">0,00 Kg</td><td class="text-end text-success" id="foot-nilai">Rp 0</td><td></td></tr>',
             columns: [
                 { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
                 { title: "Bulan / Tahun", data: "nama_bulan", render: (d, t, r) => `<span class="fw-semibold">${esc(r.nama_bulan || '')} ${esc(r.tahun || '')}</span>` },
@@ -215,10 +276,11 @@
             pdf: "rekap_item_sampah",
             showWilayah: true,
             cards: [
-                { id: "card-total-rows", title: "Jumlah Item Tercatat", value: "0", desc: "Sesuai Filter Aktif", icon: "ri-stack-line", color: "text-primary" },
-                { id: "card-total-berat", title: "Total Berat Item", value: "0 Kg", desc: "Akumulasi Halaman", icon: "ri-scales-2-line", color: "text-success" },
-                { id: "card-total-nilai", title: "Total Nilai Sampah", value: "Rp 0", desc: "Akumulasi Halaman", icon: "ri-money-dollar-circle-line", color: "text-warning" }
+                { id: "card-total-berat", title: "Total Berat Item", value: "0 Kg", desc: "Akumulasi Semua Item", icon: "ri-scales-2-line", color: "text-success" },
+                { id: "card-total-nilai", title: "Total Nilai Sampah", value: "Rp 0", desc: "Akumulasi Semua Item", icon: "ri-money-dollar-circle-line", color: "text-warning" },
+                { id: "card-jumlah-jenis", title: "Jumlah Jenis Item", value: "0", desc: "Jenis Sampah Tercatat", icon: "ri-stack-line", color: "text-primary" }
             ],
+            tfoot: '<tr><td colspan="8" class="text-end">TOTAL AKUMULASI:</td><td class="text-end" id="foot-berat">0,00 Kg</td><td class="text-end text-success" id="foot-nilai">Rp 0</td></tr>',
             columns: [
                 { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
                 { title: "Bulan / Tahun", data: "nama_bulan", render: (d, t, r) => `<span class="fw-semibold">${esc(r.nama_bulan || '')} ${esc(r.tahun || '')}</span>` },
@@ -236,10 +298,19 @@
             url: "/dashboard/laporan/totalpenyetoran_data",
             pdf: "penyetoran",
             showWilayah: true,
-            cards: [
-                { id: "card-total-rows", title: "Total Sesi Setor", value: "0", desc: "Sesuai Filter Aktif", icon: "ri-archive-line", color: "text-primary" },
-                { id: "card-total-berat", title: "Total Berat (Halaman)", value: "0 Kg", desc: "Akumulasi Berat", icon: "ri-scales-2-line", color: "text-success" }
-            ],
+            cards: (function () {
+                var arr = [
+                    { id: "card-total-rows", title: "Total Sesi Setor", value: "0", desc: "Sesuai Filter Aktif", icon: "ri-archive-line", color: "text-primary" },
+                    { id: "card-total-berat", title: "Total Berat Keseluruhan", value: "0 Kg", desc: "Akumulasi Berat Terfilter", icon: "ri-scales-2-line", color: "text-success" }
+                ];
+                if (canSeeFinance) {
+                    arr.push({ id: "card-total-nilai", title: "Total Tabungan", value: "Rp 0", desc: "Akumulasi Nilai Terfilter", icon: "ri-money-dollar-circle-line", color: "text-warning" });
+                }
+                return arr;
+            })(),
+            tfoot: canSeeFinance
+                ? '<tr><td colspan="6" class="text-end">TOTAL AKUMULASI:</td><td class="text-end" id="foot-berat">0,00 Kg</td><td class="text-end text-success" id="foot-nilai">Rp 0</td><td colspan="3"></td></tr>'
+                : '<tr><td colspan="6" class="text-end">TOTAL AKUMULASI:</td><td class="text-end" id="foot-berat">0,00 Kg</td><td colspan="3"></td></tr>',
             columns: (function () {
                 var cols = [
                     { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
@@ -254,14 +325,20 @@
                     cols.push({ title: "Tabungan (Rp)", data: "total_tabungan_all", className: "text-end fw-semibold text-success", render: d => `Rp ${esc(d || '0')}` });
                 }
                 cols.push(
-                    { title: "Nasabah Setor", data: "nasabah_setor", className: "text-center", defaultContent: "0" },
+                    { title: "Nasabah Setor", data: "nasabah_setor", className: "text-center", render: d => `${esc(d || 0)} orang` },
                     { title: "Status", data: "is_online", orderable: false, className: "text-center", render: d => d ? '<span class="badge bg-success">Aktif</span>' : '<span class="badge bg-secondary">Offline</span>' },
-                    { title: "Aksi", data: "id", orderable: false, className: "text-center text-nowrap", render: d => {
-                        var h = `<button type="button" class="btn btn-outline-info btn-sm btn-detail-penyetoran" data-id="${esc(d)}" title="Detail"><i class="ri-eye-line"></i></button>`;
+                    { title: "Aksi", data: "id", orderable: false, className: "text-center text-nowrap", render: (d, t, r) => {
+                        var h = '';
+                        if (canSeeFinance) {
+                            h += `<button type="button" class="btn btn-outline-primary btn-sm btn-detail-penyetoran" data-id="${esc(d)}" title="Detail"><i class="ri-eye-line"></i> Detail</button>`;
+                        }
+                        if (DATA.is_admin) {
+                            h += ` <button type="button" class="btn btn-outline-warning btn-sm btn-edit-penyetoran" data-id="${esc(d)}" data-tgl="${esc(r.tgl_iso || '')}" data-lapak="${esc(r.id_lapak || 0)}" data-bsu="${esc(r.id_user || 0)}" title="Edit"><i class="ri-edit-line"></i> Edit</button>`;
+                        }
                         if (DATA.is_superadmin) {
                             h += ` <button type="button" class="btn btn-outline-danger btn-sm btn-del-penyetoran" data-id="${esc(d)}" title="Hapus"><i class="ri-delete-bin-line"></i></button>`;
                         }
-                        return h;
+                        return h || '-';
                     }}
                 );
                 return cols;
@@ -272,11 +349,14 @@
             pdf: "",
             showWilayah: true,
             showLapak: true,
+            groupMode: "bsu",
             cards: [
                 { id: "card-total-rows", title: "Total Transaksi Lapak", value: "0", desc: "BSU x Lapak x Bulan", icon: "ri-store-2-line", color: "text-primary" },
-                { id: "card-total-berat", title: "Total Berat (Halaman)", value: "0 Kg", desc: "Akumulasi Berat", icon: "ri-scales-2-line", color: "text-success" },
-                { id: "card-total-nilai", title: "Total Nilai (Halaman)", value: "Rp 0", desc: "Nilai ke BSU", icon: "ri-money-dollar-circle-line", color: "text-warning" }
+                { id: "card-total-berat", title: "Total Berat Keseluruhan", value: "0 Kg", desc: "Akumulasi Semua Lapak", icon: "ri-scales-2-line", color: "text-success" },
+                { id: "card-total-nilai", title: "Total Nilai ke BSU", value: "Rp 0", desc: "Nilai Lapak ke BSU", icon: "ri-money-dollar-circle-line", color: "text-warning" },
+                { id: "card-total-setor", title: "Total Penyetoran", value: "0 Sesi", desc: "Jumlah Setor ke BSU", icon: "ri-archive-line", color: "text-info" }
             ],
+            tfoot: '<tr><td colspan="6" class="text-end">TOTAL AKUMULASI:</td><td class="text-center" id="foot-setor">0 sesi</td><td class="text-end" id="foot-berat">0,00 Kg</td><td class="text-end text-success" id="foot-nilai">Rp 0</td></tr>',
             columns: [
                 { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
                 { title: "Bulan / Tahun", data: "nama_bulan", render: (d, t, r) => `<span class="fw-semibold">${esc(r.nama_bulan || '')} ${esc(r.tahun || '')}</span>` },
@@ -284,7 +364,7 @@
                 { title: "Kecamatan Lapak", data: "kecamatan_lapak", defaultContent: "-" },
                 { title: "Nama BSU", data: "nama_bsu", defaultContent: "-" },
                 { title: "Kecamatan BSU", data: "kecamatan_bsu", defaultContent: "-" },
-                { title: "Jumlah Setor", data: "jumlah_setor", className: "text-center", defaultContent: "0" },
+                { title: "Jumlah Setor", data: "jumlah_setor", className: "text-center", render: d => `<span class="badge bg-info-subtle text-info">${esc(d || 0)} sesi</span>` },
                 { title: "Total Berat (Kg)", data: "total_berat", className: "text-end fw-semibold", render: d => `${esc(d || '0,00')} Kg` },
                 { title: "Total Nilai (Rp)", data: "total_nilai", className: "text-end fw-semibold text-success", render: d => `Rp ${esc(d || '0')}` }
             ]
@@ -296,10 +376,12 @@
             showWilayah: true,
             showStatus: true,
             cards: [
-                { id: "card-total-rows", title: "Jumlah BSU", value: "0", desc: "Sesuai Filter", icon: "ri-store-2-line", color: "text-primary" },
-                { id: "card-total-setor", title: "Total Sesi (Halaman)", value: "0", desc: "Sesi Penimbangan", icon: "ri-scales-2-line", color: "text-warning" },
-                { id: "card-total-berat", title: "Total Berat (Halaman)", value: "0 Kg", desc: "Akumulasi Berat", icon: "ri-recycle-line", color: "text-success" }
+                { id: "card-jumlah-bsu", title: "Jumlah BSU", value: "0", desc: "Sesuai Filter", icon: "ri-store-2-line", color: "text-primary" },
+                { id: "card-aktif-nonaktif", title: "Aktif / Tidak Aktif", value: "0 / 0", desc: "Status BSU", icon: "ri-checkbox-circle-line", color: "text-success" },
+                { id: "card-total-setor", title: "Total Sesi Penimbangan", value: "0 Sesi", desc: "Sesuai Periode Filter", icon: "ri-scales-2-line", color: "text-warning" },
+                { id: "card-total-berat", title: "Total Berat Keseluruhan", value: "0 Kg", desc: "Akumulasi Berat", icon: "ri-recycle-line", color: "text-info" }
             ],
+            tfoot: '<tr><td colspan="7" class="text-end">TOTAL AKUMULASI:</td><td class="text-center" id="foot-setor">0 sesi</td><td class="text-end" id="foot-berat">0,00 Kg</td></tr>',
             columns: [
                 { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
                 { title: "Nama BSU", data: "nama_bsu", render: d => `<span class="fw-semibold">${esc(d || '-')}</span>` },
@@ -308,7 +390,7 @@
                 { title: "Kelurahan", data: "nama_kelurahan", defaultContent: "-" },
                 { title: "Kecamatan", data: "nama_kecamatan", defaultContent: "-" },
                 { title: "Status", data: "is_active", className: "text-center", render: d => Number(d) === 1 ? '<span class="badge bg-success">Aktif</span>' : '<span class="badge bg-danger">Tidak Aktif</span>' },
-                { title: "Jumlah Sesi", data: "jumlah_sesi", className: "text-center", defaultContent: "0" },
+                { title: "Jumlah Sesi", data: "jumlah_sesi", className: "text-center", render: d => `${esc(d || 0)} sesi` },
                 { title: "Total Berat (Kg)", data: "total_kg", className: "text-end fw-semibold", render: d => `${esc(d || '0,00')} Kg` }
             ]
         },
@@ -316,11 +398,14 @@
             url: "/dashboard/laporan/rekap_rw_data",
             pdf: "rekap_rw",
             showWilayah: true,
+            groupMode: "rw",
             cards: [
-                { id: "card-total-rows", title: "Total Penyetoran RW", value: "0", desc: "Sesuai Filter", icon: "ri-community-line", color: "text-primary" },
-                { id: "card-total-berat", title: "Total Berat (Halaman)", value: "0 Kg", desc: "Akumulasi Berat", icon: "ri-scales-2-line", color: "text-success" },
-                { id: "card-total-nilai", title: "Total Nilai (Halaman)", value: "Rp 0", desc: "Akumulasi Nilai", icon: "ri-money-dollar-circle-line", color: "text-warning" }
+                { id: "card-jumlah-rw", title: "Jumlah RW", value: "0", desc: "RW dengan BSU Aktif", icon: "ri-community-line", color: "text-primary" },
+                { id: "card-jumlah-bsu", title: "Jumlah BSU", value: "0", desc: "BSU Terdata di RW", icon: "ri-home-7-line", color: "text-info" },
+                { id: "card-total-berat", title: "Total Berat Keseluruhan", value: "0 Kg", desc: "Akumulasi Berat RW", icon: "ri-scales-2-line", color: "text-success" },
+                { id: "card-total-nilai", title: "Total Nilai", value: "Rp 0", desc: "Akumulasi Nilai RW", icon: "ri-money-dollar-circle-line", color: "text-warning" }
             ],
+            tfoot: '<tr><td colspan="7" class="text-end">TOTAL AKUMULASI:</td><td class="text-end" id="foot-berat">0,00 Kg</td><td class="text-end text-success" id="foot-nilai">Rp 0</td></tr>',
             columns: [
                 { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
                 { title: "Tanggal", data: "tgl_penimbangan_fmt", className: "text-center", defaultContent: "-" },
@@ -338,18 +423,21 @@
             pdf: "rekap_kecamatan",
             requireKecamatan: false,
             showWilayah: false,
+            infoText: "Satu baris = satu kecamatan untuk membandingkan performa antar-kecamatan. Untuk detail per kecamatan tertentu, gunakan menu Rekap RW / Rekap BSU dengan filter kecamatan.",
             cards: [
-                { id: "card-total-rows", title: "Jumlah Kecamatan", value: "0", desc: "Ada Aktivitas Setor", icon: "ri-map-pin-line", color: "text-primary" },
+                { id: "card-jumlah-kecamatan", title: "Jumlah Kecamatan", value: "0", desc: "Ada Aktivitas Setor", icon: "ri-map-pin-line", color: "text-primary" },
+                { id: "card-jumlah-bsu", title: "Total BSU Aktif", value: "0", desc: "Lintas Semua Kecamatan", icon: "ri-home-7-line", color: "text-secondary" },
                 { id: "card-total-setor", title: "Total Penyetoran", value: "0 Sesi", desc: "Akumulasi Kecamatan", icon: "ri-archive-line", color: "text-info" },
                 { id: "card-total-berat", title: "Total Berat Keseluruhan", value: "0 Kg", desc: "Akumulasi Kecamatan", icon: "ri-scales-2-line", color: "text-success" },
                 { id: "card-total-nilai", title: "Total Nilai", value: "Rp 0", desc: "Akumulasi Kecamatan", icon: "ri-money-dollar-circle-line", color: "text-warning" }
             ],
+            tfoot: '<tr><td colspan="5" class="text-end">TOTAL AKUMULASI:</td><td class="text-end" id="foot-berat">0,00 Kg</td><td class="text-end text-success" id="foot-nilai">Rp 0</td></tr>',
             columns: [
                 { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
                 { title: "Kecamatan", data: "kecamatan", render: d => `<span class="fw-semibold">${esc(d || '-')}</span>` },
-                { title: "Jumlah BSU", data: "jumlah_bsu", className: "text-center", defaultContent: "0" },
-                { title: "Jumlah RW", data: "jumlah_rw", className: "text-center", defaultContent: "0" },
-                { title: "Jumlah Setor", data: "jumlah_setor", className: "text-center", defaultContent: "0" },
+                { title: "Jumlah BSU", data: "jumlah_bsu", className: "text-center", render: d => `${esc(d || 0)} BSU` },
+                { title: "Jumlah RW", data: "jumlah_rw", className: "text-center", render: d => `${esc(d || 0)} RW` },
+                { title: "Jumlah Setor", data: "jumlah_setor", className: "text-center", render: d => `<span class="badge bg-info-subtle text-info">${esc(d || 0)} sesi</span>` },
                 { title: "Total Berat (Kg)", data: "total_berat", className: "text-end fw-semibold", render: d => `${esc(d || '0,00')} Kg` },
                 { title: "Total Nilai (Rp)", data: "total_nilai", className: "text-end fw-semibold text-success", render: d => `Rp ${esc(d || '0')}` }
             ]
@@ -358,7 +446,7 @@
 
     const v = DATA.view || "";
 
-    // 1. 7 Laporan Server-Side DataTables (Pagination + Page Jump + Hide Internal IDs + Summary Cards)
+    // 1. 7 Laporan Server-Side DataTables (Pagination + Page Jump + Hide Internal IDs + Summary Cards + Tfoot + Accordions)
     if (reportSpecs[v]) {
         const spec = reportSpecs[v];
         renderSummaryCards(spec.cards);
@@ -385,16 +473,81 @@
                     <button type="button" id="btn-filter" class="btn btn-primary btn-sm" title="Filter"><i class="ri-filter-line me-1"></i>Filter</button>
                     <button type="button" id="btn-reset" class="btn btn-light btn-sm" title="Reset"><i class="ri-refresh-line"></i></button>
                     ${spec.pdf ? '<button type="button" id="btn-pdf" class="btn btn-danger btn-sm"><i class="ri-file-pdf-line me-1"></i>Export PDF</button>' : ''}
-                    ${(v === 'admin/totalpenyetoran' && DATA.can_import) ? '<button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalImportPenyetoran"><i class="ri-file-excel-2-line me-1"></i>Import Excel</button>' : ''}
+                    ${(v === 'admin/totalpenyetoran' && DATA.can_import) ? '<button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalImportPenyetoran"><i class="ri-file-excel-2-line me-1"></i>Import Penyetoran</button>' : ''}
                 </div>
             </div>
+            ${spec.infoText ? `<p class="text-muted font-size-13 mb-3"><i class="ri-information-line me-1"></i>${esc(spec.infoText)}</p>` : ''}
             <div id="pdf-export-summary" class="d-none"></div>
+            <div id="group-accordion-wrap" class="mb-3 d-none"></div>
             <div class="table-responsive">
                 <table id="reportServerTable" class="table table-hover table-centered dt-responsive nowrap" style="width:100%;">
                     <thead class="table-light"></thead>
                     <tbody></tbody>
+                    ${spec.tfoot ? `<tfoot class="table-secondary fw-bold">${spec.tfoot}</tfoot>` : ''}
                 </table>
             </div>`;
+
+        function parseIDNum(str) {
+            if (typeof str === 'number') return str;
+            var s = String(str || '0').replace(/\./g, '').replace(',', '.');
+            var n = parseFloat(s);
+            return isNaN(n) ? 0 : n;
+        }
+
+        function renderGroupAccordions(mode, rows) {
+            var wrap = document.getElementById('group-accordion-wrap');
+            if (!wrap || !mode) return;
+            if (!rows || !rows.length) { wrap.classList.add('d-none'); wrap.innerHTML = ''; return; }
+
+            var groups = {};
+            rows.forEach(function (r) {
+                var key = mode === 'bsu' ? (r.nama_bsu || '-') : ((r.nama_rw || '-') + ' | ' + (r.kelurahan || '') + ', ' + (r.kecamatan || ''));
+                if (!groups[key]) groups[key] = { key: key, rows: [], berat: 0, nilai: 0, kec: r.kecamatan_bsu || r.kecamatan || '', kel: r.kelurahan || '' };
+                groups[key].rows.push(r);
+                groups[key].berat += parseIDNum(r.total_berat || 0);
+                groups[key].nilai += parseIDNum(r.total_nilai || 0);
+            });
+            var list = Object.values(groups);
+            var isBsu = mode === 'bsu';
+            var grad = isBsu ? 'linear-gradient(135deg,#2e75b6 0%,#45aaf2 100%)' : 'linear-gradient(135deg,#2e7d32 0%,#66bb6a 100%)';
+
+            var html = `
+                <div class="d-flex gap-2 mb-2 align-items-center flex-wrap">
+                    <small class="text-muted fw-semibold">${list.length} ${isBsu ? 'BSU' : 'RW'} (halaman ini)</small>
+                    <button type="button" class="btn btn-outline-primary btn-sm" id="btn-acc-open"><i class="ri-arrow-down-s-line me-1"></i>Buka Semua</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-acc-close"><i class="ri-arrow-up-s-line me-1"></i>Tutup Semua</button>
+                </div>`;
+            list.forEach(function (g, idx) {
+                var cid = 'grp-acc-' + idx;
+                var innerRows = isBsu
+                    ? g.rows.map(r => `<tr><td class="ps-3 fw-semibold">${esc(r.nama_lapak || '-')}</td><td>${esc(r.kecamatan_lapak || '-')}</td><td class="text-center">${esc(r.nama_bulan || '')} ${esc(r.tahun || '')}</td><td class="text-center"><span class="badge bg-info-subtle text-info">${esc(r.jumlah_setor || 0)} sesi</span></td><td class="text-end">${esc(r.total_berat || '0,00')} Kg</td><td class="text-end pe-3 fw-bold text-success" style="background:#fffde7;">Rp ${esc(r.total_nilai || '0')}</td></tr>`).join('')
+                    : g.rows.map(r => `<tr><td class="ps-3">${esc(r.tgl_penimbangan_fmt || '-')}</td><td class="fw-semibold">${esc(r.nama_bsu || '-')}</td><td>${esc(r.nama_lapak || '-')}</td><td class="text-end">${esc(r.total_berat || '0,00')} Kg</td><td class="text-end pe-3 text-success fw-semibold">Rp ${esc(r.total_nilai || '0')}</td></tr>`).join('');
+                var thead = isBsu
+                    ? '<tr><th class="ps-3">Nama Lapak</th><th>Kecamatan Lapak</th><th class="text-center">Bulan/Tahun</th><th class="text-center">Jml Setor</th><th class="text-end">Total Berat</th><th class="text-end pe-3" style="background:#fff8e1;">Nilai Harus Dibayar (Rp)</th></tr>'
+                    : '<tr><th class="ps-3">Tanggal</th><th>Nama BSU</th><th>Lapak Tujuan</th><th class="text-end">Berat (Kg)</th><th class="text-end pe-3">Nilai (Rp)</th></tr>';
+                html += `
+                    <div class="card mb-2 border">
+                        <div class="card-header py-2 d-flex align-items-center justify-content-between text-white" role="button" data-bs-toggle="collapse" data-bs-target="#${cid}" style="background:${grad}; cursor:pointer;">
+                            <div>
+                                <h6 class="mb-0 text-white fw-bold"><i class="${isBsu ? 'ri-home-7-fill' : 'ri-community-fill'} me-1"></i>${isBsu ? esc(g.key) : 'RW ' + esc(g.key)}</h6>
+                                ${g.kec ? `<small class="text-white opacity-75"><i class="ri-map-pin-line me-1"></i>${esc(g.kec)}</small>` : ''}
+                            </div>
+                            <div class="d-flex gap-2 flex-wrap">
+                                <span class="badge bg-white text-primary">${g.rows.length} ${isBsu ? 'Baris' : 'Sesi'}</span>
+                                <span class="badge bg-white text-success">${fmtNum(g.berat, 2)} Kg</span>
+                                <span class="badge bg-white text-warning fw-bold">Rp ${fmtNum(g.nilai, 0)}</span>
+                            </div>
+                        </div>
+                        <div class="collapse ${idx === 0 ? 'show' : ''} grp-acc-collapse" id="${cid}">
+                            <div class="card-body p-0"><div class="table-responsive"><table class="table table-hover table-sm mb-0"><thead class="table-light">${thead}</thead><tbody>${innerRows}</tbody></table></div></div>
+                        </div>
+                    </div>`;
+            });
+            wrap.classList.remove('d-none');
+            wrap.innerHTML = html;
+            document.getElementById('btn-acc-open').onclick = () => wrap.querySelectorAll('.grp-acc-collapse').forEach(el => bootstrap.Collapse.getOrCreateInstance(el, { toggle: false }).show());
+            document.getElementById('btn-acc-close').onclick = () => wrap.querySelectorAll('.grp-acc-collapse').forEach(el => bootstrap.Collapse.getOrCreateInstance(el, { toggle: false }).hide());
+        }
 
         // Muat & sinkronkan dropdown filter cascading langsung dari API MySQL (/dashboard/api/wilayah)
         if (spec.showWilayah) {
@@ -431,17 +584,12 @@
                 } catch (e) { console.error('wilayah api error:', e); }
             }
             loadWilayahAPI('init');
-            fKec.addEventListener('change', () => { fKel.value=''; fRw.value=''; fBsu.value=''; if (fLapak) fLapak.value=''; loadWilayahAPI('kec'); });
-            fKel.addEventListener('change', () => { fRw.value=''; fBsu.value=''; loadWilayahAPI('kel'); });
-            fRw.addEventListener('change', () => { fBsu.value=''; loadWilayahAPI('rw'); });
+            fKec.addEventListener('change', () => { fKel.value=''; fRw.value=''; fBsu.value=''; if (fLapak) fLapak.value=''; loadWilayahAPI('kec'); if (window.__reportDT) window.__reportDT.ajax.reload(); });
+            fKel.addEventListener('change', () => { fRw.value=''; fBsu.value=''; loadWilayahAPI('kel'); if (window.__reportDT) window.__reportDT.ajax.reload(); });
+            fRw.addEventListener('change', () => { fBsu.value=''; loadWilayahAPI('rw'); if (window.__reportDT) window.__reportDT.ajax.reload(); });
+            fBsu.addEventListener('change', () => { if (window.__reportDT) window.__reportDT.ajax.reload(); });
+            if (fLapak) fLapak.addEventListener('change', () => { if (window.__reportDT) window.__reportDT.ajax.reload(); });
             window.__resetWilayahAPI = () => { fKec.value=''; fKel.value=''; fRw.value=''; fBsu.value=''; if (fLapak) fLapak.value=''; loadWilayahAPI('init'); };
-        }
-
-        function parseIDNum(str) {
-            if (typeof str === 'number') return str;
-            var s = String(str || '0').replace(/\./g, '').replace(',', '.');
-            var n = parseFloat(s);
-            return isNaN(n) ? 0 : n;
         }
 
         if (window.jQuery && $.fn.DataTable) {
@@ -469,8 +617,6 @@
                     dataSrc: function (json) {
                         var rows = json.data || [];
                         var sum = json.summary || null;
-                        var elRows = document.getElementById('card-total-rows');
-                        if (elRows) elRows.textContent = fmtNum(json.recordsFiltered != null ? json.recordsFiltered : rows.length, 0);
 
                         var sumB = 0, sumN = 0, sumS = 0;
                         rows.forEach(r => {
@@ -478,21 +624,27 @@
                             sumN += parseIDNum(r.total_tabungan ?? r.total_nilai ?? r.total_tabungan_all ?? 0);
                             sumS += Number(r.jumlah_setor ?? r.jumlah_sesi ?? 0);
                         });
-                        var elB = document.getElementById('card-total-berat');
-                        if (elB) {
-                            var apiB = sum ? (sum.total_berat ?? sum.total_kg) : null;
-                            elB.textContent = (apiB != null ? apiB : fmtNum(sumB, 2)) + ' Kg';
+                        var valBerat = (sum && (sum.total_berat ?? sum.total_kg) != null) ? (sum.total_berat ?? sum.total_kg) : fmtNum(sumB, 2);
+                        var valNilai = (sum && (sum.total_nilai ?? sum.total_tabungan) != null) ? (sum.total_nilai ?? sum.total_tabungan) : fmtNum(sumN, 0);
+                        var valSetor = (sum && (sum.total_setor ?? sum.total_sesi) != null) ? (sum.total_setor ?? sum.total_sesi) : sumS;
+
+                        var setTxt = (id, txt) => { var el = document.getElementById(id); if (el) el.textContent = txt; };
+                        setTxt('card-total-rows', fmtNum(json.recordsFiltered != null ? json.recordsFiltered : rows.length, 0));
+                        setTxt('card-total-berat', valBerat + ' Kg');
+                        setTxt('card-total-nilai', 'Rp ' + valNilai);
+                        setTxt('card-total-setor', fmtNum(valSetor, 0) + ' Sesi');
+                        if (sum) {
+                            if (sum.jumlah_bsu != null) setTxt('card-jumlah-bsu', fmtNum(sum.jumlah_bsu, 0));
+                            if (sum.jumlah_aktif != null) setTxt('card-aktif-nonaktif', fmtNum(sum.jumlah_aktif, 0) + ' / ' + fmtNum(sum.jumlah_nonaktif || 0, 0));
+                            if (sum.jumlah_rw != null) setTxt('card-jumlah-rw', fmtNum(sum.jumlah_rw, 0));
+                            if (sum.jumlah_kecamatan != null) setTxt('card-jumlah-kecamatan', fmtNum(sum.jumlah_kecamatan, 0));
+                            if (sum.jumlah_jenis != null) setTxt('card-jumlah-jenis', fmtNum(sum.jumlah_jenis, 0));
                         }
-                        var elN = document.getElementById('card-total-nilai');
-                        if (elN) {
-                            var apiN = sum ? (sum.total_nilai ?? sum.total_tabungan) : null;
-                            elN.textContent = 'Rp ' + (apiN != null ? apiN : fmtNum(sumN, 0));
-                        }
-                        var elS = document.getElementById('card-total-setor');
-                        if (elS) {
-                            var apiS = sum ? (sum.total_setor ?? sum.total_sesi) : null;
-                            elS.textContent = fmtNum(apiS != null ? apiS : sumS, 0) + ' Sesi';
-                        }
+                        setTxt('foot-setor', fmtNum(valSetor, 0) + ' sesi');
+                        setTxt('foot-berat', valBerat + ' Kg');
+                        setTxt('foot-nilai', 'Rp ' + valNilai);
+
+                        if (spec.groupMode) renderGroupAccordions(spec.groupMode, rows);
                         return rows;
                     }
                 },
@@ -510,9 +662,14 @@
                     paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' }
                 }
             });
+            window.__reportDT = dt;
             if (typeof attachPageJump === 'function') attachPageJump(dt);
             $('#vertical-menu-btn').on('click', function () { setTimeout(() => dt.columns.adjust().responsive.recalc(), 350); });
 
+            var fStatus = document.getElementById('f-status');
+            if (fStatus) fStatus.addEventListener('change', () => dt.ajax.reload());
+            document.getElementById('f-min').addEventListener('change', () => dt.ajax.reload());
+            document.getElementById('f-max').addEventListener('change', () => dt.ajax.reload());
             document.getElementById('btn-filter').onclick = () => dt.ajax.reload();
             document.getElementById('btn-reset').onclick = () => {
                 ['f-min','f-max','f-kec','f-kel','f-rw','f-bsu','f-lapak','f-status'].forEach(id => { var el = document.getElementById(id); if (el) el.value = ''; });
@@ -522,30 +679,179 @@
                 dt.search('').ajax.reload();
             };
 
-            $(document).on('click', '.btn-detail-penyetoran', function () {
-                var id = this.dataset.id;
+            // Detail Penyetoran (exact route /dashboard/laporan/detail_penyetoran_ajax/:id + inline edit/delete + Print)
+            var currentDetailPenId = null;
+            function loadDetailPenyetoran(id) {
+                currentDetailPenId = id;
                 document.getElementById('detailPenyetoranTitle').textContent = 'Detail Penyetoran #' + id;
-                document.getElementById('detailPenyetoranBody').innerHTML = 'Memuat detail...';
+                document.getElementById('detailPenyetoranBody').innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary"></div></div>';
                 bootstrap.Modal.getOrCreateInstance(document.getElementById('modalDetailPenyetoran')).show();
-                fetch('/dashboard/laporan/detail_penyetoran/' + id, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                fetch('/dashboard/laporan/detail_penyetoran_ajax/' + id, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
                     .then(r => r.json()).then(res => {
+                        if (res.status !== 'success') {
+                            document.getElementById('detailPenyetoranBody').innerHTML = '<div class="alert alert-danger mb-0">' + esc(res.message || 'Gagal memuat detail.') + '</div>';
+                            return;
+                        }
                         var h = res.induk || {};
                         var dets = res.detail || [];
-                        var rowsHtml = dets.map((x, idx) => `<tr><td class="text-center">${idx+1}</td><td>${esc(x.nama_sampah)}</td><td>${esc(x.jenis_sampah)}</td><td class="text-end">${fmtNum(x.berat,2)} Kg</td><td class="text-end">Rp ${fmtNum(x.harga_saat_ini,0)}</td><td class="text-end fw-semibold">Rp ${fmtNum(x.subtotal_harga,0)}</td></tr>`).join('');
+                        var canEditDet = !!DATA.is_admin;
+                        var rowsHtml = dets.map((x, idx) => `
+                            <tr>
+                                <td class="text-center">${idx+1}</td>
+                                <td><strong>${esc(x.nama_sampah)}</strong><br><small class="text-muted">${esc(x.jenis_sampah)} / ${esc(x.tipe_sampah || '-')}</small></td>
+                                <td class="text-end">${canEditDet ? `<input type="number" step="0.01" min="0" class="form-control form-control-sm text-end det-berat" value="${x.berat}" style="width:95px;display:inline-block;">` : fmtNum(x.berat, 2) + ' Kg'}</td>
+                                <td class="text-end">${canEditDet ? `<input type="number" step="1" min="0" class="form-control form-control-sm text-end det-harga" value="${x.harga_saat_ini}" style="width:110px;display:inline-block;">` : 'Rp ' + fmtNum(x.harga_saat_ini, 0)}</td>
+                                <td class="text-end fw-semibold">Rp ${fmtNum(x.subtotal_harga, 0)}</td>
+                                ${canEditDet ? `<td class="text-center text-nowrap">
+                                    <button type="button" class="btn btn-outline-success btn-xs btn-save-det" data-det-id="${x.id}" title="Simpan"><i class="ri-save-line"></i></button>
+                                    <button type="button" class="btn btn-outline-danger btn-xs btn-del-det" data-det-id="${x.id}" title="Hapus"><i class="ri-delete-bin-line"></i></button>
+                                </td>` : ''}
+                            </tr>`).join('');
                         document.getElementById('detailPenyetoranBody').innerHTML = `
-                            <div class="mb-3 small"><strong>BSU:</strong> ${esc(h.nama_bsu)} | <strong>Lapak:</strong> ${esc(h.nama_lapak || '-')} | <strong>Tanggal:</strong> ${esc(h.tgl_penimbangan)} | <strong>Total:</strong> ${fmtNum(h.total_berat_all,2)} Kg / Rp ${fmtNum(h.total_tabungan_all,0)}</div>
-                            ${res.bukti_url ? `<div class="mb-3 text-center"><img src="${esc(res.bukti_url)}" class="img-fluid rounded border" style="max-height:240px;"></div>` : ''}
-                            <div class="table-responsive"><table class="table table-sm table-bordered"><thead class="table-light"><tr><th>No</th><th>Nama Sampah</th><th>Jenis</th><th class="text-end">Berat</th><th class="text-end">Harga/Kg</th><th class="text-end">Subtotal</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="6" class="text-center text-muted">Tidak ada rincian item.</td></tr>'}</tbody></table></div>`;
+                            <div class="row g-2 mb-3 small border rounded p-2 bg-light">
+                                <div class="col-md-4"><strong>BSU:</strong> ${esc(h.nama_bsu || '-')}</div>
+                                <div class="col-md-4"><strong>Lapak:</strong> ${esc(h.nama_lapak || '-')}</div>
+                                <div class="col-md-4"><strong>Tanggal:</strong> ${esc(h.tgl_penimbangan || '-')}</div>
+                                <div class="col-md-4"><strong>Wilayah:</strong> ${esc(h.nama_kelurahan || '-')}, ${esc(h.nama_kecamatan || '-')}</div>
+                                <div class="col-md-4"><strong>Total Berat:</strong> <span class="fw-bold text-primary">${fmtNum(h.total_berat_all, 2)} Kg</span></div>
+                                <div class="col-md-4"><strong>Total Tabungan:</strong> <span class="fw-bold text-success">Rp ${fmtNum(h.total_tabungan_all, 0)}</span></div>
+                            </div>
+                            ${res.bukti_foto_url ? `<div class="mb-3 text-center"><a href="${esc(res.bukti_foto_url)}" target="_blank"><img src="${esc(res.bukti_foto_url)}" class="img-fluid rounded border" style="max-height:240px;" alt="Bukti Foto"></a></div>` : ''}
+                            <div class="table-responsive"><table class="table table-sm table-bordered align-middle mb-0"><thead class="table-light"><tr><th class="text-center" style="width:45px;">No</th><th>Item Sampah</th><th class="text-end">Berat (Kg)</th><th class="text-end">Harga/Kg (Rp)</th><th class="text-end">Subtotal</th>${canEditDet ? '<th class="text-center">Aksi</th>' : ''}</tr></thead><tbody>${rowsHtml || `<tr><td colspan="${canEditDet ? 6 : 5}" class="text-center text-muted">Tidak ada rincian item.</td></tr>`}</tbody></table></div>`;
+                    }).catch(() => {
+                        document.getElementById('detailPenyetoranBody').innerHTML = '<div class="alert alert-danger mb-0">Gagal memuat detail penyetoran.</div>';
+                    });
+            }
+
+            $(document).off('click', '.btn-detail-penyetoran').on('click', '.btn-detail-penyetoran', function () {
+                loadDetailPenyetoran(this.dataset.id);
+            });
+
+            $(document).off('click', '.btn-save-det').on('click', '.btn-save-det', function () {
+                var tr = this.closest('tr');
+                var detId = this.dataset.detId;
+                var body = new URLSearchParams({
+                    berat: tr.querySelector('.det-berat')?.value || '0',
+                    harga_saat_ini: tr.querySelector('.det-harga')?.value || '0'
+                });
+                fetch('/dashboard/laporan/update_detail_penyetoran/' + detId, {
+                    method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }, body: body
+                }).then(r => r.json()).then(j => {
+                    if (window.showToast) window.showToast(j.status === 'success' ? 'success' : 'error', j.message || 'Selesai');
+                    if (j.status === 'success') { loadDetailPenyetoran(currentDetailPenId); dt.ajax.reload(null, false); }
+                });
+            });
+
+            $(document).off('click', '.btn-del-det').on('click', '.btn-del-det', function () {
+                if (!confirm('Hapus item sampah ini dari penyetoran?')) return;
+                fetch('/dashboard/laporan/delete_detail_penyetoran/' + this.dataset.detId, {
+                    method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }
+                }).then(r => r.json()).then(j => {
+                    if (window.showToast) window.showToast(j.status === 'success' ? 'success' : 'error', j.message || 'Selesai');
+                    if (j.status === 'success') { loadDetailPenyetoran(currentDetailPenId); dt.ajax.reload(null, false); }
+                });
+            });
+
+            var btnPrintDet = document.getElementById('btn-print-detail-penyetoran');
+            if (btnPrintDet) {
+                btnPrintDet.onclick = function () {
+                    var html = document.getElementById('detailPenyetoranBody').innerHTML;
+                    var w = window.open('', '_blank', 'width=900,height=700');
+                    if (!w) return;
+                    w.document.write('<html><head><title>Detail Penyetoran</title><link rel="stylesheet" href="/assets/css/bootstrap.min.css"></head><body class="p-4"><h4>' + esc(document.getElementById('detailPenyetoranTitle').textContent) + '</h4>' + html + '</body></html>');
+                    w.document.close();
+                    setTimeout(() => { w.focus(); w.print(); }, 300);
+                };
+            }
+
+            // Edit Penyetoran (Tanggal + Lapak sekecamatan BSU)
+            $(document).off('click', '.btn-edit-penyetoran').on('click', '.btn-edit-penyetoran', function () {
+                var id = this.dataset.id, tgl = this.dataset.tgl || '', curLap = this.dataset.lapak || '', bsuId = this.dataset.bsu || '0';
+                document.getElementById('edit-pen-id').value = id;
+                document.getElementById('edit-pen-tgl').value = tgl;
+                var al = document.getElementById('edit-pen-alert');
+                al.className = 'alert d-none mb-0';
+                var sel = document.getElementById('edit-pen-lapak');
+                sel.innerHTML = '<option value="">Memuat daftar lapak...</option>';
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('modalEditPenyetoran')).show();
+                fetch('/dashboard/laporan/lapak_by_bsu/' + bsuId, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                    .then(r => r.json()).then(list => {
+                        sel.innerHTML = '<option value="">-- Tanpa Lapak / Pilih Lapak --</option>' +
+                            (list || []).map(l => `<option value="${l.id}" ${String(l.id) === String(curLap) ? 'selected' : ''}>${esc(l.nama_lapak)}</option>`).join('');
                     });
             });
 
-            $(document).on('click', '.btn-del-penyetoran', function () {
+            var btnSaveEdit = document.getElementById('btn-simpan-edit-pen');
+            if (btnSaveEdit) {
+                btnSaveEdit.onclick = function () {
+                    var id = document.getElementById('edit-pen-id').value;
+                    var body = new URLSearchParams({
+                        tgl_penimbangan: document.getElementById('edit-pen-tgl').value || '',
+                        lapak_setor: document.getElementById('edit-pen-lapak').value || ''
+                    });
+                    fetch('/dashboard/laporan/update_penyetoran/' + id, {
+                        method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }, body: body
+                    }).then(r => r.json()).then(j => {
+                        if (j.status === 'success') {
+                            bootstrap.Modal.getOrCreateInstance(document.getElementById('modalEditPenyetoran')).hide();
+                            if (window.showToast) window.showToast('success', j.message || 'Data berhasil diperbarui.');
+                            dt.ajax.reload(null, false);
+                        } else {
+                            var al = document.getElementById('edit-pen-alert');
+                            al.className = 'alert alert-danger mb-0';
+                            al.textContent = j.message || 'Gagal memperbarui data.';
+                        }
+                    });
+                };
+            }
+
+            // Import Excel Penyetoran (Preview -> Konfirmasi)
+            var formImp = document.getElementById('form-import-penyetoran');
+            if (formImp) {
+                formImp.onsubmit = function (e) {
+                    e.preventDefault();
+                    var fd = new FormData(formImp);
+                    var bodyEl = document.getElementById('preview-penyetoran-body');
+                    bodyEl.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary"></div><p class="mt-2 mb-0 text-muted">Memvalidasi file Excel...</p></div>';
+                    bootstrap.Modal.getOrCreateInstance(document.getElementById('modalImportPenyetoran')).hide();
+                    bootstrap.Modal.getOrCreateInstance(document.getElementById('modalPreviewPenyetoran')).show();
+                    fetch('/manage/import/preview/penyetoran', {
+                        method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }, body: fd
+                    }).then(r => r.json()).then(res => {
+                        if (res.status !== 'ok') {
+                            bodyEl.innerHTML = '<div class="alert alert-danger mb-0">' + esc(res.message || 'Gagal memproses file Excel.') + '</div>';
+                            return;
+                        }
+                        var evs = res.events || [];
+                        var gagal = res.gagal || [];
+                        var errHtml = gagal.length ? `<div class="alert alert-warning"><strong>${gagal.length} baris dilewati:</strong><ul class="mb-0 mt-1 small">${gagal.slice(0, 20).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+                        var tblHtml = evs.length ? `<div class="table-responsive"><table class="table table-sm table-bordered"><thead class="table-light"><tr><th>No</th><th>Tanggal</th><th>BSU</th><th>Lapak</th><th class="text-center">Item</th><th class="text-end">Total Berat</th><th class="text-end">Total Tabungan</th></tr></thead><tbody>${evs.map((ev, i) => `<tr><td class="text-center">${i+1}</td><td>${esc(ev.tgl_penimbangan)}</td><td>${esc(ev.nama_bsu)}</td><td>${esc(ev.nama_lapak || '-')}</td><td class="text-center">${(ev.items || []).length}</td><td class="text-end">${fmtNum(ev.total_berat, 2)} Kg</td><td class="text-end">Rp ${fmtNum(ev.total_tabungan, 0)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="alert alert-info mb-0">Tidak ada event valid yang siap diimport.</div>';
+                        bodyEl.innerHTML = `<p class="mb-2">Siap mengimport <strong>${evs.length}</strong> event penyetoran.</p>${errHtml}${tblHtml}`;
+                    }).catch(() => { bodyEl.innerHTML = '<div class="alert alert-danger mb-0">Gagal menghubungi server preview import.</div>'; });
+                };
+            }
+            var btnConfirmImp = document.getElementById('btn-konfirmasi-import');
+            if (btnConfirmImp) {
+                btnConfirmImp.onclick = function () {
+                    btnConfirmImp.disabled = true;
+                    fetch('/manage/import/confirm/penyetoran', {
+                        method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }
+                    }).then(r => r.json()).then(res => {
+                        btnConfirmImp.disabled = false;
+                        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalPreviewPenyetoran')).hide();
+                        if (window.showToast) window.showToast(res.status === 'success' ? 'success' : 'error', res.message || 'Selesai');
+                        dt.ajax.reload(null, false);
+                    }).catch(() => { btnConfirmImp.disabled = false; });
+                };
+            }
+
+            $(document).off('click', '.btn-del-penyetoran').on('click', '.btn-del-penyetoran', function () {
                 var id = this.dataset.id;
-                if (!confirm('Hapus permanen data penyetoran #' + id + '?')) return;
+                if (!confirm('Hapus permanen data penyetoran #' + id + '?\nSemua item detail ikut terhapus.')) return;
                 fetch('/dashboard/laporan/delete_penyetoran/' + id, {
                     method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }
                 }).then(r => r.json()).then(j => {
-                    if (window.showToast) window.showToast(j.status ? 'success' : 'error', j.message || 'Selesai');
+                    if (window.showToast) window.showToast(j.status === 'success' ? 'success' : 'error', j.message || 'Selesai');
                     dt.ajax.reload(null, false);
                 });
             });
@@ -577,13 +883,30 @@
         return;
     }
 
-    // 2. Rekap Jenis Sampah + Sync PDF
+    // 2. Rekap Jenis Sampah (Chart.js Bar + Satuan + Tfoot TOTAL AKUMULASI + Worker PDF Preview)
     if (v === "admin/jenis_sampah") {
+        var listSampah = DATA.list_sampah || [];
+        var sumNilaiJs = listSampah.reduce((a, r) => a + Number(r.total_nilai || 0), 0);
         renderSummaryCards([
-            { title: "Total Produk Sampah", value: fmtNum(DATA.total_produk || 0, 0), desc: "Kategori Terdata", icon: "ri-stack-line", color: "text-primary" },
-            { title: "Total Berat Sampah", value: fmtNum(DATA.total_berat || 0, 2) + " Kg", desc: "Sesuai Periode", icon: "ri-scales-2-line", color: "text-success" }
+            { title: "Total Penyetoran", value: fmtNum(DATA.total_berat || 0, 2) + " Kg", desc: "Akumulasi Berat", icon: "ri-scales-2-line", color: "text-success" },
+            { title: "Jenis Sampah", value: fmtNum(DATA.total_produk || 0, 0), desc: "Kategori Terdata", icon: "ri-stack-line", color: "text-warning" },
+            { title: "Total Estimasi Nilai", value: "Rp " + fmtNum(sumNilaiJs, 0), desc: "Akumulasi Nilai Sampah", icon: "ri-money-dollar-circle-line", color: "text-primary" }
         ]);
+        var jsRows = listSampah.map((r, idx) => `<tr>
+            <td class="text-center">${idx + 1}</td>
+            <td><span class="badge ${String(r.jenis_sampah).toLowerCase()==='organik' ? 'bg-success-subtle text-success' : 'bg-primary-subtle text-primary'}">${esc(r.jenis_sampah || '-')}</span></td>
+            <td>${esc(r.tipe_sampah || '-')}</td>
+            <td class="fw-semibold">${esc(r.nama_sampah || '-')}</td>
+            <td class="text-center"><span class="badge bg-info-subtle text-info">${esc(r.satuan || 'kg')}</span></td>
+            <td class="text-end fw-semibold">${fmtNum(r.total_berat, 2)} Kg</td>
+            <td class="text-end">Rp ${fmtNum(r.harga_beli_nasabah, 0)}</td>
+            <td class="text-end fw-semibold text-success">Rp ${fmtNum(r.total_nilai, 0)}</td>
+        </tr>`).join('');
         root.innerHTML = `
+            <div class="mb-4">
+                <h5 class="card-title mb-3">Grafik Penyetoran Sampah</h5>
+                <div style="position:relative; height:260px;"><canvas id="penyetoranChart"></canvas></div>
+            </div>
             <div class="d-flex justify-content-between align-items-end mb-3 flex-wrap gap-2">
                 <form method="GET" action="/dashboard/laporan/jenis_sampah" class="d-flex gap-2 align-items-end flex-wrap">
                     <div><label class="form-label font-size-13 text-muted mb-1">Dari Tanggal:</label><input id="js-start-date" type="date" name="start_date" value="${esc(DATA.start_date)}" class="form-control form-control-sm"></div>
@@ -594,14 +917,54 @@
                     <i class="ri-file-pdf-line me-1"></i> Export PDF Rekap Sampah
                 </button>
             </div>
-            <div id="pdf-jenis-alert" class="d-none"></div>` + renderBootstrapTable("jenisSampahTable", DATA.list_sampah || [], [
-                { key: "jenis_sampah", title: "Jenis Sampah", render: r => `<span class="badge ${String(r.jenis_sampah).toLowerCase()==='organik' ? 'bg-success-subtle text-success' : 'bg-primary-subtle text-primary'}">${esc(r.jenis_sampah)}</span>` },
-                { key: "tipe_sampah", title: "Tipe Sampah" },
-                { key: "nama_sampah", title: "Nama Sampah" },
-                { key: "total_berat", title: "Total Berat (Kg)", cls: "text-end fw-semibold", render: r => fmtNum(r.total_berat, 2) + ' Kg' },
-                { key: "harga_beli_nasabah", title: "Harga / Kg", cls: "text-end", render: r => 'Rp ' + fmtNum(r.harga_beli_nasabah, 0) },
-                { key: "total_nilai", title: "Total Nilai (Rp)", cls: "text-end fw-semibold text-success", render: r => 'Rp ' + fmtNum(r.total_nilai, 0) }
-            ]);
+            <div id="pdf-jenis-alert" class="d-none"></div>
+            <div class="table-responsive">
+                <table id="jenisSampahTable" class="table table-hover table-centered dt-responsive nowrap" style="width:100%;">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="text-center" style="width:45px;">No</th>
+                            <th>Jenis Sampah</th>
+                            <th>Tipe Sampah</th>
+                            <th>Nama Sampah</th>
+                            <th class="text-center">Satuan</th>
+                            <th class="text-end">Total (Kg)</th>
+                            <th class="text-end">Harga (Rp)</th>
+                            <th class="text-end">Jumlah (Rp)</th>
+                        </tr>
+                    </thead>
+                    <tbody>${jsRows}</tbody>
+                    <tfoot class="table-secondary fw-bold">
+                        <tr>
+                            <td colspan="5" class="text-end">TOTAL AKUMULASI:</td>
+                            <td class="text-end">${fmtNum(DATA.total_berat || 0, 2)} Kg</td>
+                            <td></td>
+                            <td class="text-end text-success">Rp ${fmtNum(sumNilaiJs, 0)}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>`;
+        if (window.Chart && document.getElementById('penyetoranChart')) {
+            var chItems = listSampah.filter(r => Number(r.total_berat || 0) > 0);
+            new Chart(document.getElementById('penyetoranChart').getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: chItems.map(r => r.nama_sampah || '-'),
+                    datasets: [{
+                        label: 'Total Penyetoran (Kg)',
+                        data: chItems.map(r => Number(r.total_berat || 0)),
+                        backgroundColor: 'rgba(59, 93, 231, 0.2)',
+                        borderColor: 'rgba(59, 93, 231, 1)',
+                        borderWidth: 1.5,
+                        maxBarThickness: 40
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true }, x: { grid: { display: false } } }
+                }
+            });
+        }
         initClientDT("#jenisSampahTable");
         document.getElementById('btn-pdf-jenis-sampah').onclick = function () {
             var sd = document.getElementById('js-start-date')?.value || '';
