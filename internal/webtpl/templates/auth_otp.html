@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verifikasi 2FA OTP — BSIP ETOS</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #1b4d7e 0%, #0f2c4d 100%); color: #1f2937; padding: 16px; }
+    .card { width: 100%; max-width: 410px; background: #fff; border-radius: 12px; padding: 32px 28px; box-shadow: 0 20px 45px rgba(0,0,0,.22); }
+    h1 { margin: 0 0 6px; font-size: 20px; color: #1b4d7e; }
+    p { margin: 0 0 18px; font-size: 13px; color: #4b5563; }
+    .alert { padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
+    .alert-err { background: #fee2e2; color: #991b1b; }
+    .alert-ok { background: #dcfce7; color: #166534; }
+    input { width: 100%; padding: 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 20px; letter-spacing: 6px; text-align: center; margin-bottom: 14px; }
+    button { width: 100%; padding: 11px; border: 0; border-radius: 8px; background: #1f5c99; color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; }
+    .btn-sec { background: #f3f4f6; color: #374151; margin-top: 8px; }
+    .links { margin-top: 14px; text-align: center; font-size: 13px; }
+    .links a { color: #b91c1c; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Verifikasi OTP Email</h1>
+    <p>Masukkan kode 6 digit yang dikirim ke <strong>{{.email}}</strong>.</p>
+    {{if .error}}<div class="alert alert-err">{{.error}}</div>{{end}}
+    {{if .success}}<div class="alert alert-ok">{{.success}}</div>{{end}}
+    <form method="POST" action="/login/otp">
+      <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+      <input type="text" name="otp" maxlength="6" pattern="[0-9]{6}" required placeholder="000000" autocomplete="one-time-code">
+      <button type="submit">Verifikasi &amp; Masuk</button>
+    </form>
+    <form method="POST" action="/login/otp/resend">
+      <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+      <button type="submit" class="btn-sec">Kirim Ulang OTP</button>
+    </form>
+    <div class="links"><a href="/login/otp/cancel">Batal &amp; kembali ke Login</a></div>
+  </div>
+</body>
+</html>

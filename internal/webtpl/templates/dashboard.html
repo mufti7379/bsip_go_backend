@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{.title}} — BSIP ETOS</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f3f4f6; color: #111827; display: flex; min-height: 100vh; }
+    aside { width: 240px; background: #133960; color: #e5e7eb; padding: 18px 14px; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; }
+    .brand { font-size: 18px; font-weight: 700; color: #fff; padding: 6px 10px 14px; border-bottom: 1px solid rgba(255,255,255,.12); margin-bottom: 8px; }
+    .sec { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #93c5fd; padding: 10px 10px 4px; }
+    aside a { color: #e5e7eb; text-decoration: none; padding: 8px 10px; border-radius: 6px; font-size: 13px; display: block; }
+    aside a:hover, aside a.active { background: rgba(255,255,255,.14); color: #fff; }
+    .main-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    header { background: #fff; border-bottom: 1px solid #e5e7eb; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #dbeafe; color: #1e40af; font-size: 12px; font-weight: 600; }
+    main { padding: 22px 24px; max-width: 1280px; width: 100%; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 14px; margin-bottom: 22px; }
+    .card { background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.07); }
+    .card .label { font-size: 11px; color: #6b7280; text-transform: uppercase; letter-spacing: .04em; }
+    .card .val { font-size: 24px; font-weight: 700; margin-top: 6px; color: #111827; }
+    .panel { background: #fff; border-radius: 10px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.07); margin-bottom: 18px; }
+    .panel h2 { margin: 0 0 12px; font-size: 15px; color: #133960; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid #e5e7eb; text-align: left; }
+    th { background: #f9fafb; color: #4b5563; font-weight: 600; }
+    @media (max-width: 820px) { body { flex-direction: column; } aside { width: 100%; } }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="brand">BSIP ETOS</div>
+    <div class="sec">Utama</div>
+    <a href="/dashboard" class="active">Dashboard</a>
+    <a href="/dashboard/kalender">Kalender Kegiatan</a>
+    <a href="/dashboard/peta">Peta Lokasi BSU</a>
+    <div class="sec">Laporan</div>
+    <a href="/dashboard/laporan/totalpenyetoran">Total Penyetoran</a>
+    <a href="/dashboard/laporan/jenis_sampah">Rekap Jenis Sampah</a>
+    {{if ne .role_id 3}}
+    <a href="/dashboard/laporan/rekap_bsu">Rekap BSU</a>
+    <a href="/dashboard/laporan/rekap_bsu_bulanan">Rekap BSU Bulanan</a>
+    <a href="/dashboard/laporan/rekap_item_sampah_bsu">Rekap Item Sampah</a>
+    <a href="/dashboard/laporan/rekap_rw">Rekap RW</a>
+    <a href="/dashboard/laporan/rekap_kecamatan">Rekap Kecamatan</a>
+    {{end}}
+    {{if or (eq .role_id 1) (eq .role_id 2)}}
+    <a href="/dashboard/laporan/rekap_lapak">Rekap Lapak</a>
+    <div class="sec">Master Data</div>
+    <a href="/manage/bsu">Master BSU</a>
+    <a href="/manage/banner">Banner Mobile</a>
+    <a href="/manage/pengguna/koorlap">Koordinator Lapangan</a>
+    <a href="/manage/pengguna/pengurus">Pengurus Pusat</a>
+    <a href="/manage/pengguna/lapak">Lapak</a>
+    {{end}}
+    {{if eq .role_id 1}}
+    <div class="sec">Sistem</div>
+    <a href="/system/role">Role &amp; Akses</a>
+    <a href="/system/menu">Menu</a>
+    <a href="/system/submenu">Submenu</a>
+    <a href="/system/users">Manajemen User</a>
+    {{end}}
+    <div class="sec">Akun</div>
+    <a href="/profile">Profil Saya</a>
+    <a href="/profile/devices">Kelola Perangkat</a>
+    <a href="/logout">Keluar</a>
+  </aside>
+  <div class="main-wrap">
+    <header>
+      <strong>{{.title}}</strong>
+      <div><span class="badge">{{.user_email}} (Role {{.role_id}})</span></div>
+    </header>
+    <main>
+      <div class="cards">
+        <div class="card"><div class="label">Total BSU</div><div class="val">{{.counts.BSU}}</div></div>
+        <div class="card"><div class="label">Total Lapak</div><div class="val">{{.counts.Lapak}}</div></div>
+        <div class="card"><div class="label">Total Korlap</div><div class="val">{{.counts.Korlap}}</div></div>
+        <div class="card"><div class="label">Total Pengurus</div><div class="val">{{.counts.Pengurus}}</div></div>
+        <div class="card"><div class="label">Total Berat (kg)</div><div class="val">{{printf "%.2f" .total_berat}}</div></div>
+      </div>
+
+      <div class="panel">
+        <h2>Statistik Penyetoran Bulanan</h2>
+        <table>
+          <thead><tr><th>Bulan</th><th>Total Berat (kg)</th></tr></thead>
+          <tbody>
+            {{range .statistik_bulanan}}
+            <tr><td>{{.YM}}</td><td>{{printf "%.2f" .TotalKg}}</td></tr>
+            {{else}}
+            <tr><td colspan="2">Belum ada data statistik bulanan.</td></tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="panel">
+        <h2>Aktivitas Penyetoran Terbaru</h2>
+        <table>
+          <thead><tr><th>ID</th><th>Nama BSU</th><th>Tanggal</th><th>Berat (kg)</th></tr></thead>
+          <tbody>
+            {{range .aktivitas_terbaru}}
+            <tr><td>{{.ID}}</td><td>{{.NamaBSU}}</td><td>{{.TglPenimbangan}}</td><td>{{printf "%.2f" .TotalBeratAll}}</td></tr>
+            {{else}}
+            <tr><td colspan="4">Belum ada aktivitas penyetoran terbaru.</td></tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

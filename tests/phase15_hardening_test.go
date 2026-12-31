@@ -1,0 +1,219 @@
+package tests
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"bsip-backend/internal/cache"
+	"bsip-backend/internal/config"
+	"bsip-backend/internal/domain"
+	apiHandler "bsip-backend/internal/handler/api"
+	webHandler "bsip-backend/internal/handler/web"
+	"bsip-backend/internal/mailer"
+	"bsip-backend/internal/middleware"
+	"bsip-backend/internal/router"
+	"bsip-backend/internal/service"
+	"bsip-backend/internal/session"
+	"bsip-backend/internal/storage"
+	"bsip-backend/internal/webtpl"
+
+	"github.com/gin-gonic/gin"
+)
+
+func TestPhase15MetricsTrustedProxyAndFullSSRViews(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tmpDir := t.TempDir()
+	cfg := &config.Config{
+		Env:                "production",
+		BaseURL:            "https://akun.bsi-patriot.id",
+		JWTSecret:          "phase15-secret",
+		CORSAllowedOrigins: []string{"https://bsi-patriot.id"},
+		TrustedProxies:     []string{"127.0.0.1/32"},
+		MetricsToken:       "prom-scrape-secret",
+		PublicUploadsDir:   filepath.Join(tmpDir, "uploads"),
+		WritableDir:        filepath.Join(tmpDir, "writable"),
+		Location:           config.LoadLocationWIB(),
+	}
+
+	cacheStore := cache.NewMemoryStore()
+	store, err := storage.NewHybridStorage(cfg)
+	if err != nil {
+		t.Fatalf("storage init: %v", err)
+	}
+	sessMgr := session.NewManager(cacheStore, false)
+	tpl, err := webtpl.NewRenderer()
+	if err != nil {
+		t.Fatalf("webtpl init: %v", err)
+	}
+	metricsReg := middleware.NewMetricsRegistry()
+
+	userRepo := newMemUserRepo(&domain.User{
+		ID: 1, Email: "sa@bsip.id", NamaLengkap: "Super Admin", RoleID: domain.RoleSuperAdmin, IsActive: 1,
+	})
+	sessRepo := newMemLoginSessRepo()
+	uid, _ := sessRepo.Register(context.Background(), 1, "Chrome", "127.0.0.1")
+	rbacRepo := &memRBACRepo{subMenuCount: 1}
+	bsuAuthRepo := newMemBSUAuthRepo()
+	masterRepo := newMemMasterRepo()
+	hargaRepo := newMemHargaRepo()
+	lapRepo := &memLaporanRepo{}
+	dRepo := &stubDashboardRepo{}
+	rRepo := &stubReportRepo{}
+	qRepo := newMemPDFQueueRepo()
+
+	engine := router.New(router.Dependencies{
+		Cfg:                     cfg,
+		SessMgr:                 sessMgr,
+		LoginSessions:           sessRepo,
+		RBACRepo:                rbacRepo,
+		BSUAuthRepo:             bsuAuthRepo,
+		WebRenderer:             tpl,
+		Metrics:                 metricsReg,
+		Health:                  apiHandler.NewHealthHandler(stubDBPinger{}, cacheStore),
+		PublicStats:             apiHandler.NewPublicStatsHandler(&stubPublicStatsRepo{}, masterRepo, cacheStore, store),
+		MobileAuth:              apiHandler.NewAuthHandler(service.NewMobileAuthService(cfg, bsuAuthRepo, cacheStore)),
+		Heartbeat:               apiHandler.NewHeartbeatHandler(service.NewMobileAuthService(cfg, bsuAuthRepo, cacheStore)),
+		MobileBSU:               apiHandler.NewBSUHandler(service.NewMasterService(cfg, masterRepo, mailer.NewMemoryMailer())),
+		MobileLapak:             apiHandler.NewLapakHandler(masterRepo),
+		MobileAgenda:            apiHandler.NewAgendaHandler(masterRepo),
+		MobileHarga:             apiHandler.NewHargaHandler(service.NewHargaService(hargaRepo)),
+		MobileLaporan:           apiHandler.NewLaporanHandler(service.NewLaporanService(lapRepo, hargaRepo, store)),
+		WebAuth:                 webHandler.NewAuthHandler(service.NewWebAuthService(cfg, userRepo, sessRepo, newMemOTPRepo(), newMemResetRepo(), cacheStore, mailer.NewMemoryMailer()), sessMgr, userRepo, sessRepo),
+		WebProfile:              webHandler.NewProfileHandler(userRepo, rbacRepo, sessRepo, sessMgr, store),
+		WebSystem:               webHandler.NewSystemHandler(service.NewRBACService(rbacRepo, userRepo, sessRepo), rbacRepo, userRepo, sessMgr),
+		WebBSU:                  webHandler.NewBSUHandler(service.NewMasterService(cfg, masterRepo, mailer.NewMemoryMailer()), masterRepo, sessMgr),
+		WebBanner:               webHandler.NewBannerHandler(masterRepo, sessMgr, store),
+		WebMasterPengguna:       webHandler.NewMasterPenggunaHandler(service.NewMasterService(cfg, masterRepo, mailer.NewMemoryMailer()), service.NewRBACService(rbacRepo, userRepo, sessRepo), masterRepo, sessMgr),
+		WebPeta:                 webHandler.NewPetaHandler(masterRepo, sessMgr),
+		WebDashboard:            webHandler.NewDashboardHandler(service.NewDashboardService(dRepo, cacheStore), rbacRepo, tpl),
+		WebKalender:             webHandler.NewKalenderHandler(dRepo),
+		WebReports:              webHandler.NewReportHandler(rRepo),
+		WebPDFExport:            webHandler.NewPDFExportHandler(service.NewPDFExportService(rRepo, qRepo), store),
+		WebPenyetoranCorrection: webHandler.NewPenyetoranCorrectionHandler(service.NewPenyetoranCorrectionService(&memCorrectionRepo{}, store)),
+		WebImport:               webHandler.NewImportHandler(service.NewImportService(masterRepo, lapRepo, hargaRepo, userRepo, rbacRepo, &memImportInserter{}, cacheStore), masterRepo, lapRepo, rbacRepo, sessMgr),
+	})
+
+	// 1. Auth HTML pages (unauthenticated)
+	for _, tc := range []struct {
+		path   string
+		status int
+		marker string
+	}{
+		{"/login", http.StatusOK, "etos_csrf_token"},
+		{"/forgot_password", http.StatusOK, "Reset Password"},
+		{"/forbidden", http.StatusForbidden, "403"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		req.Header.Set("Accept", "text/html,application/xhtml+xml")
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		if w.Code != tc.status || !strings.Contains(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), tc.marker) {
+			t.Fatalf("SSR check failed on %s: code=%d ct=%q body=%q", tc.path, w.Code, w.Header().Get("Content-Type"), w.Body.String())
+		}
+	}
+
+	// Seed Super Admin session
+	wInit := httptest.NewRecorder()
+	cInit, _ := gin.CreateTestContext(wInit)
+	cInit.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	_, _ = sessMgr.Save(cInit, "", &domain.WebSessionData{
+		UserID: 1, Email: "sa@bsip.id", NamaLengkap: "Super Admin", RoleID: domain.RoleSuperAdmin, DeviceUID: uid,
+	})
+	cookies := wInit.Result().Cookies()
+
+	// 2. All authenticated Web Admin SSR HTML views
+	adminPaths := []string{
+		"/dashboard",
+		"/dashboard/kalender",
+		"/dashboard/peta",
+		"/profile",
+		"/profile/devices",
+		"/manage/bsu",
+		"/manage/banner",
+		"/manage/pengguna/koorlap",
+		"/manage/pengguna/pengurus",
+		"/manage/pengguna/lapak",
+		"/dashboard/laporan/totalpenyetoran",
+		"/dashboard/laporan/jenis_sampah",
+		"/dashboard/laporan/rekap_lapak",
+		"/dashboard/laporan/rekap_bsu",
+		"/dashboard/laporan/rekap_bsu_bulanan",
+		"/dashboard/laporan/rekap_item_sampah_bsu",
+		"/dashboard/laporan/rekap_rw",
+		"/dashboard/laporan/rekap_kecamatan",
+		"/system/role",
+		"/system/menu",
+		"/system/submenu",
+		"/system/users",
+	}
+	for _, p := range adminPaths {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.Header.Set("Accept", "text/html,application/xhtml+xml")
+		for _, ck := range cookies {
+			req.AddCookie(ck)
+		}
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(w.Body.String(), "BSIP ETOS") {
+			t.Fatalf("SSR admin view failed on %s: code=%d ct=%q", p, w.Code, w.Header().Get("Content-Type"))
+		}
+	}
+
+	// 3. Content negotiation check: AJAX request on /manage/bsu still returns JSON
+	ajaxReq := httptest.NewRequest(http.MethodGet, "/manage/bsu", nil)
+	ajaxReq.Header.Set("Accept", "text/html")
+	ajaxReq.Header.Set("X-Requested-With", "XMLHttpRequest")
+	for _, ck := range cookies {
+		ajaxReq.AddCookie(ck)
+	}
+	ajaxW := httptest.NewRecorder()
+	engine.ServeHTTP(ajaxW, ajaxReq)
+	if ajaxW.Code != http.StatusOK || !strings.Contains(ajaxW.Header().Get("Content-Type"), "application/json") {
+		t.Fatalf("expected AJAX content negotiation JSON on /manage/bsu, got code=%d ct=%q", ajaxW.Code, ajaxW.Header().Get("Content-Type"))
+	}
+
+	// 4. Prometheus /metrics endpoint guard & exposition format
+	mNoTok := httptest.NewRecorder()
+	engine.ServeHTTP(mNoTok, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if mNoTok.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on /metrics without token, got %d", mNoTok.Code)
+	}
+	mReq := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	mReq.Header.Set("Authorization", "Bearer prom-scrape-secret")
+	mW := httptest.NewRecorder()
+	engine.ServeHTTP(mW, mReq)
+	body := mW.Body.String()
+	if mW.Code != http.StatusOK ||
+		!strings.Contains(body, "bsip_process_uptime_seconds") ||
+		!strings.Contains(body, `bsip_http_requests_total{tier="web",route="GET /dashboard",status="200"} 1`) ||
+		!strings.Contains(body, "bsip_http_request_duration_seconds_sum") {
+		t.Fatalf("unexpected /metrics output (%d):\n%s", mW.Code, body)
+	}
+}
+
+func TestPhase15DeploymentArtifactsPresent(t *testing.T) {
+	checks := map[string]string{
+		"../Dockerfile":                              "HEALTHCHECK",
+		"../docker-compose.yml":                      "photo-worker",
+		"../.env.example":                            "TRUSTED_PROXIES",
+		"../deploy/systemd/bsip-server.service":      "ExecStart=/opt/bsip-etos/bin/server",
+		"../deploy/systemd/bsip-photo-worker.service": "ExecStart=/opt/bsip-etos/bin/photo-worker",
+		"../deploy/systemd/bsip-pdf-worker.service":  "ExecStart=/opt/bsip-etos/bin/pdf-worker",
+		"../deploy/nginx/bsip-etos.conf":             "client_max_body_size 25M",
+		"../.github/workflows/ci.yml":                "go test -race",
+	}
+	for rel, needle := range checks {
+		raw, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatalf("missing deployment artifact %s: %v", rel, err)
+		}
+		if !strings.Contains(string(raw), needle) {
+			t.Fatalf("artifact %s missing expected directive %q", rel, needle)
+		}
+	}
+}

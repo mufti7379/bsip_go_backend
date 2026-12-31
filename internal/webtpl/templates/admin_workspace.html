@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{.csrf_token}}">
+  <title>{{.title}} — BSIP ETOS</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f3f4f6; color: #111827; display: flex; min-height: 100vh; }
+    aside { width: 240px; background: #133960; color: #e5e7eb; padding: 18px 14px; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; }
+    .brand { font-size: 18px; font-weight: 700; color: #fff; padding: 6px 10px 14px; border-bottom: 1px solid rgba(255,255,255,.12); margin-bottom: 8px; }
+    .sec { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #93c5fd; padding: 10px 10px 4px; }
+    aside a { color: #e5e7eb; text-decoration: none; padding: 8px 10px; border-radius: 6px; font-size: 13px; display: block; }
+    aside a:hover, aside a.active { background: rgba(255,255,255,.14); color: #fff; }
+    .main-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    header { background: #fff; border-bottom: 1px solid #e5e7eb; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #dbeafe; color: #1e40af; font-size: 12px; font-weight: 600; }
+    main { padding: 22px 24px; max-width: 1320px; width: 100%; }
+    .panel { background: #fff; border-radius: 10px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.07); margin-bottom: 16px; }
+    .panel h2 { margin: 0 0 12px; font-size: 15px; color: #133960; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 12px; font-weight: 600; color: #4b5563; }
+    input, select { padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; }
+    button, .btn { padding: 8px 14px; border: 0; border-radius: 6px; background: #1f5c99; color: #fff; font-weight: 600; font-size: 13px; cursor: pointer; text-decoration: none; display: inline-block; }
+    .btn-sec { background: #e5e7eb; color: #1f2937; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .alert { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; }
+    .alert-err { background: #fee2e2; color: #991b1b; }
+    .alert-ok { background: #dcfce7; color: #166534; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid #e5e7eb; text-align: left; }
+    th { background: #f9fafb; color: #4b5563; font-weight: 600; }
+    .status-note { font-size: 13px; color: #374151; margin-top: 8px; }
+    @media (max-width: 820px) { body { flex-direction: column; } aside { width: 100%; } }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="brand">BSIP ETOS</div>
+    <div class="sec">Utama</div>
+    <a href="/dashboard">Dashboard</a>
+    <a href="/dashboard/kalender" {{if eq .view "admin/kalender"}}class="active"{{end}}>Kalender Kegiatan</a>
+    <a href="/dashboard/peta" {{if eq .view "admin/maps_view"}}class="active"{{end}}>Peta Lokasi BSU</a>
+    <div class="sec">Laporan</div>
+    <a href="/dashboard/laporan/totalpenyetoran" {{if eq .view "admin/totalpenyetoran"}}class="active"{{end}}>Total Penyetoran</a>
+    <a href="/dashboard/laporan/jenis_sampah" {{if eq .view "admin/jenis_sampah"}}class="active"{{end}}>Rekap Jenis Sampah</a>
+    {{if ne .role_id 3}}
+    <a href="/dashboard/laporan/rekap_bsu" {{if eq .view "admin/rekap_bsu"}}class="active"{{end}}>Rekap BSU</a>
+    <a href="/dashboard/laporan/rekap_bsu_bulanan" {{if eq .view "admin/rekap_bsu_bulanan"}}class="active"{{end}}>Rekap BSU Bulanan</a>
+    <a href="/dashboard/laporan/rekap_item_sampah_bsu" {{if eq .view "admin/rekap_item_sampah_bsu"}}class="active"{{end}}>Rekap Item Sampah</a>
+    <a href="/dashboard/laporan/rekap_rw" {{if eq .view "admin/rekap_rw"}}class="active"{{end}}>Rekap RW</a>
+    <a href="/dashboard/laporan/rekap_kecamatan" {{if eq .view "admin/rekap_kecamatan"}}class="active"{{end}}>Rekap Kecamatan</a>
+    {{end}}
+    {{if or (eq .role_id 1) (eq .role_id 2)}}
+    <a href="/dashboard/laporan/rekap_lapak" {{if eq .view "admin/rekap_lapak"}}class="active"{{end}}>Rekap Lapak</a>
+    <div class="sec">Master Data</div>
+    <a href="/manage/bsu" {{if eq .view "admin/masterbsu"}}class="active"{{end}}>Master BSU</a>
+    <a href="/manage/banner" {{if eq .view "admin/banner"}}class="active"{{end}}>Banner Mobile</a>
+    <a href="/manage/pengguna/koorlap" {{if eq .view "admin/koorlap"}}class="active"{{end}}>Koordinator Lapangan</a>
+    <a href="/manage/pengguna/pengurus" {{if eq .view "admin/pengurus"}}class="active"{{end}}>Pengurus Pusat</a>
+    <a href="/manage/pengguna/lapak" {{if eq .view "admin/lapak"}}class="active"{{end}}>Lapak</a>
+    {{end}}
+    {{if eq .role_id 1}}
+    <div class="sec">Sistem</div>
+    <a href="/system/role" {{if or (eq .view "admin/role") (eq .view "admin/role_access")}}class="active"{{end}}>Role &amp; Akses</a>
+    <a href="/system/menu" {{if eq .view "admin/menu"}}class="active"{{end}}>Menu</a>
+    <a href="/system/submenu" {{if eq .view "admin/submenu"}}class="active"{{end}}>Submenu</a>
+    <a href="/system/users" {{if eq .view "admin/user_list"}}class="active"{{end}}>Manajemen User</a>
+    {{end}}
+    <div class="sec">Akun</div>
+    <a href="/profile" {{if eq .view "admin/profile"}}class="active"{{end}}>Profil Saya</a>
+    <a href="/profile/devices" {{if eq .view "admin/devices"}}class="active"{{end}}>Kelola Perangkat</a>
+    <a href="/logout">Keluar</a>
+  </aside>
+
+  <div class="main-wrap">
+    <header>
+      <strong>{{.title}}</strong>
+      <div><span class="badge">{{.user_email}} (Role {{.role_id}})</span></div>
+    </header>
+    <main>
+      {{if .flash_error}}<div class="alert alert-err">{{.flash_error}}</div>{{end}}
+      {{if .flash_message}}<div class="alert alert-ok">{{.flash_message}}</div>{{end}}
+
+      <div id="workspace-root" class="panel" data-view="{{.view}}">
+        <h2>{{.title}}</h2>
+        <div id="workspace-content">Memuat modul {{.view}}...</div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const DATA = {{.payload_json}};
+      const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || "";
+      const root = document.getElementById("workspace-content");
+
+      function esc(v) {
+        if (v === null || v === undefined) return "";
+        return String(v).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+      }
+
+      function renderTable(rows, cols) {
+        if (!Array.isArray(rows) || rows.length === 0) return "<p>Belum ada data.</p>";
+        const keys = cols || Object.keys(rows[0]);
+        let html = '<div style="overflow-x:auto"><table><thead><tr>' + keys.map(k => '<th>' + esc(k) + '</th>').join('') + '</tr></thead><tbody>';
+        for (const r of rows) {
+          html += '<tr>' + keys.map(k => '<td>' + esc(r[k]) + '</td>').join('') + '</tr>';
+        }
+        return html + '</tbody></table></div>';
+      }
+
+      const reportEndpoints = {
+        "admin/totalpenyetoran": { data: "/dashboard/laporan/totalpenyetoran_data", pdf: "penyetoran" },
+        "admin/rekap_lapak": { data: "/dashboard/laporan/rekap_lapak_data", pdf: "" },
+        "admin/rekap_bsu": { data: "/dashboard/laporan/rekap_bsu_data", pdf: "rekap_bsu_list" },
+        "admin/rekap_bsu_bulanan": { data: "/dashboard/laporan/rekap_bsu_bulanan_data", pdf: "rekap_bsu" },
+        "admin/rekap_item_sampah_bsu": { data: "/dashboard/laporan/rekap_item_sampah_bsu_data", pdf: "rekap_item_sampah" },
+        "admin/rekap_rw": { data: "/dashboard/laporan/rekap_rw_data", pdf: "rekap_rw" },
+        "admin/rekap_kecamatan": { data: "/dashboard/laporan/rekap_kecamatan_data", pdf: "rekap_kecamatan" }
+      };
+
+      const v = DATA.view || "";
+
+      if (reportEndpoints[v]) {
+        const ep = reportEndpoints[v];
+        root.innerHTML = `
+          <div class="toolbar">
+            <div class="field"><label>Dari Tanggal</label><input id="f-min" type="date"></div>
+            <div class="field"><label>Sampai Tanggal</label><input id="f-max" type="date"></div>
+            <div class="field"><label>Kecamatan</label><input id="f-kec" type="text" placeholder="Opsional"></div>
+            <div class="field"><label>Cari</label><input id="f-q" type="text" placeholder="Kata kunci..."></div>
+            <button id="btn-load">Muat Data</button>
+            ${ep.pdf ? '<button id="btn-pdf" class="btn-sec">Export PDF (Async)</button>' : ''}
+          </div>
+          <div id="pdf-status" class="status-note"></div>
+          <div id="dt-box"></div>`;
+
+        async function loadDT() {
+          const qs = new URLSearchParams({
+            draw: "1", start: "0", length: "50",
+            min_date: document.getElementById("f-min").value,
+            max_date: document.getElementById("f-max").value,
+            kecamatan: document.getElementById("f-kec").value,
+            "search[value]": document.getElementById("f-q").value
+          });
+          const res = await fetch(ep.data + "?" + qs.toString(), { headers: { "X-Requested-With": "XMLHttpRequest" } });
+          const j = await res.json();
+          document.getElementById("dt-box").innerHTML = renderTable(j.data || []);
+        }
+        document.getElementById("btn-load").onclick = loadDT;
+        if (ep.pdf) {
+          document.getElementById("btn-pdf").onclick = async () => {
+            const st = document.getElementById("pdf-status");
+            st.textContent = "Mengantrekan export PDF...";
+            const body = new URLSearchParams({
+              min_date: document.getElementById("f-min").value,
+              max_date: document.getElementById("f-max").value,
+              kecamatan: document.getElementById("f-kec").value
+            });
+            const res = await fetch("/dashboard/laporan/queue_export_pdf/" + ep.pdf, {
+              method: "POST",
+              headers: { "X-Requested-With": "XMLHttpRequest", "X-CSRF-TOKEN": CSRF },
+              body
+            });
+            const j = await res.json();
+            if (!res.ok) { st.textContent = j.message || "Gagal mengantrekan export PDF."; return; }
+            st.innerHTML = 'Job #' + esc(j.job_id) + ' (' + esc(j.status) + ') — <a href="/dashboard/laporan/download_export_pdf/' + esc(j.job_id) + '">Unduh saat selesai</a>';
+          };
+        }
+        loadDT();
+        return;
+      }
+
+      if (v === "admin/jenis_sampah") {
+        root.innerHTML = '<div class="toolbar"><a class="btn" href="/dashboard/laporan/export_pdf_rekap_sampah">Export PDF Rekap Jenis Sampah</a></div>' + renderTable(DATA.list_sampah || []);
+        return;
+      }
+
+      if (v === "admin/profile") {
+        const u = DATA.user || {};
+        root.innerHTML = `
+          <form method="POST" action="/profile" enctype="multipart/form-data">
+            <input type="hidden" name="etos_csrf_token" value="${esc(CSRF)}">
+            <div class="toolbar">
+              <div class="field"><label>Nama Lengkap</label><input name="nama_lengkap" value="${esc(u.nama_lengkap)}" required></div>
+              <div class="field"><label>Jabatan</label><input name="jabatan" value="${esc(u.jabatan)}"></div>
+              <div class="field"><label>Foto Profil (maks 2MB)</label><input type="file" name="foto" accept="image/*"></div>
+            </div>
+            <div class="toolbar">
+              <div class="field"><label>Password Saat Ini</label><input type="password" name="current_password"></div>
+              <div class="field"><label>Password Baru</label><input type="password" name="new_password"></div>
+              <div class="field"><label>Konfirmasi Password Baru</label><input type="password" name="confirm_password"></div>
+              <button type="submit">Simpan Profil</button>
+            </div>
+          </form>`;
+        return;
+      }
+
+      if (v === "admin/devices") {
+        const devs = DATA.sesiPerangkat || [];
+        let html = '<table><thead><tr><th>ID</th><th>Perangkat</th><th>IP</th><th>Aktivitas Terakhir</th><th>Aksi</th></tr></thead><tbody>';
+        for (const d of devs) {
+          html += `<tr><td>${esc(d.id)}</td><td>${esc(d.device_label)}</td><td>${esc(d.ip_address)}</td><td>${esc(d.last_activity)}</td><td>
+            <form method="POST" action="/profile/devices/revoke/${esc(d.id)}" style="display:inline">
+              <input type="hidden" name="etos_csrf_token" value="${esc(CSRF)}">
+              <button class="btn-danger" type="submit">Cabut</button>
+            </form></td></tr>`;
+        }
+        root.innerHTML = html + '</tbody></table>';
+        return;
+      }
+
+      if (v === "admin/kalender") {
+        root.innerHTML = '<div id="cal-table">Memuat jadwal kegiatan...</div>';
+        fetch("/dashboard/get_events", { headers: { "X-Requested-With": "XMLHttpRequest" } })
+          .then(r => r.json())
+          .then(rows => { document.getElementById("cal-table").innerHTML = renderTable(rows); });
+        return;
+      }
+
+      if (v === "admin/maps_view") {
+        root.innerHTML = '<div class="toolbar"><button id="btn-ping" class="btn-sec">Refresh Status Online (5m)</button><span id="online-info" class="status-note"></span></div>' + renderTable(DATA.locations || []);
+        document.getElementById("btn-ping").onclick = async () => {
+          const res = await fetch("/dashboard/peta/bsu_status", { headers: { "X-Requested-With": "XMLHttpRequest" } });
+          const rows = await res.json();
+          const on = rows.filter(x => x.is_online).length;
+          document.getElementById("online-info").textContent = on + " dari " + rows.length + " BSU aktif dalam 5 menit terakhir.";
+        };
+        return;
+      }
+
+      const masterMap = {
+        "admin/masterbsu": { key: "bsu", tpl: "/manage/import/template/bsu", imp: "/manage/import/bsu" },
+        "admin/koorlap": { key: "koorlap", tpl: "/manage/import/template/koorlap", imp: "/manage/import/koorlap" },
+        "admin/pengurus": { key: "pengurus", tpl: "/manage/import/template/pengurus", imp: "/manage/import/pengurus" },
+        "admin/lapak": { key: "lapak", tpl: "/manage/import/template/lapak", imp: "/manage/import/lapak" },
+        "admin/user_list": { key: "users", tpl: "/system/users/template", imp: "/system/users/import" }
+      };
+      if (masterMap[v]) {
+        const m = masterMap[v];
+        root.innerHTML = `
+          <div class="toolbar">
+            <a class="btn btn-sec" href="${m.tpl}">Unduh Template Excel</a>
+            <form method="POST" action="${m.imp}" enctype="multipart/form-data" style="display:flex;gap:8px;align-items:center">
+              <input type="hidden" name="etos_csrf_token" value="${esc(CSRF)}">
+              <input type="file" name="file_excel" accept=".xlsx,.xls,.csv" required>
+              <button type="submit">Import Excel</button>
+            </form>
+          </div>` + renderTable(DATA[m.key] || []);
+        return;
+      }
+
+      const fallbackRows = DATA.banner || DATA.roles || DATA.menus || DATA.submenu || DATA.menuAccess || [];
+      root.innerHTML = renderTable(Array.isArray(fallbackRows) ? fallbackRows : [DATA]);
+    })();
+  </script>
+</body>
+</html>

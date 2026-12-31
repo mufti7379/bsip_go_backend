@@ -1,0 +1,21 @@
+[Unit]
+Description=BSIP ETOS Go Photo Compression Worker
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bsip
+Group=bsip
+WorkingDirectory=/opt/bsip-etos
+EnvironmentFile=/etc/bsip-etos/.env
+ExecStart=/opt/bsip-etos/bin/photo-worker
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/bsip-etos/public/uploads /opt/bsip-etos/writable
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

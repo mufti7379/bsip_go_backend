@@ -1,0 +1,38 @@
+name: BSIP Go-Gin CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  vet-test-build:
+    name: Vet, Test & Build (Go ${{ matrix.go-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go-version: ["1.26.x", "1.27.x"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go ${{ matrix.go-version }}
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go-version }}
+          cache-dependency-path: go.sum
+
+      - name: Static analysis (go vet)
+        run: go vet ./...
+
+      - name: Run full test suite with race detector
+        run: go test -race -v -count=1 ./...
+
+      - name: Build all 3 binaries
+        run: |
+          go build -trimpath -o bin/server ./cmd/server
+          go build -trimpath -o bin/photo-worker ./cmd/photo-worker
+          go build -trimpath -o bin/pdf-worker ./cmd/pdf-worker

@@ -1,0 +1,125 @@
+package cache
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"bsip-backend/internal/config"
+
+	"github.com/redis/go-redis/v9"
+)
+
+// Store defines a minimal key-value cache with TTL, shared across lockout,
+// dashboard/public stats caching, and health probes.
+type Store interface {
+	Get(ctx context.Context, key string) (string, bool, error)
+	Set(ctx context.Context, key string, val string, ttl time.Duration) error
+	Delete(ctx context.Context, key string) error
+	Ping(ctx context.Context) error
+}
+
+// NewFromConfig returns a Redis-backed store when REDIS_HOST is configured
+// and reachable, automatically falling back to an in-memory TTL store otherwise.
+func NewFromConfig(cfg *config.Config) Store {
+	if cfg.RedisHost == "" {
+		return NewMemoryStore()
+	}
+
+	client := redis.NewClient(&redis.Options{
+		Addr:     fmt.Sprintf("%s:%s", cfg.RedisHost, cfg.RedisPort),
+		Password: cfg.RedisPass,
+		DB:       cfg.RedisDB,
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := client.Ping(ctx).Err(); err != nil {
+		slog.Warn("redis unreachable, falling back to in-memory cache", "error", err)
+		_ = client.Close()
+		return NewMemoryStore()
+	}
+
+	return &RedisStore{client: client}
+}
+
+type RedisStore struct {
+	client *redis.Client
+}
+
+func (r *RedisStore) Get(ctx context.Context, key string) (string, bool, error) {
+	val, err := r.client.Get(ctx, key).Result()
+	if err == redis.Nil {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return val, true, nil
+}
+
+func (r *RedisStore) Set(ctx context.Context, key string, val string, ttl time.Duration) error {
+	return r.client.Set(ctx, key, val, ttl).Err()
+}
+
+func (r *RedisStore) Delete(ctx context.Context, key string) error {
+	return r.client.Del(ctx, key).Err()
+}
+
+func (r *RedisStore) Ping(ctx context.Context) error {
+	return r.client.Ping(ctx).Err()
+}
+
+type memEntry struct {
+	val       string
+	expiresAt time.Time
+}
+
+type MemoryStore struct {
+	mu    sync.RWMutex
+	items map[string]memEntry
+}
+
+func NewMemoryStore() *MemoryStore {
+	return &MemoryStore{items: make(map[string]memEntry)}
+}
+
+func (m *MemoryStore) Get(_ context.Context, key string) (string, bool, error) {
+	m.mu.RLock()
+	entry, ok := m.items[key]
+	m.mu.RUnlock()
+	if !ok {
+		return "", false, nil
+	}
+	if !entry.expiresAt.IsZero() && time.Now().After(entry.expiresAt) {
+		m.mu.Lock()
+		delete(m.items, key)
+		m.mu.Unlock()
+		return "", false, nil
+	}
+	return entry.val, true, nil
+}
+
+func (m *MemoryStore) Set(_ context.Context, key string, val string, ttl time.Duration) error {
+	m.mu.Lock()
+	var exp time.Time
+	if ttl > 0 {
+		exp = time.Now().Add(ttl)
+	}
+	m.items[key] = memEntry{val: val, expiresAt: exp}
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *MemoryStore) Delete(_ context.Context, key string) error {
+	m.mu.Lock()
+	delete(m.items, key)
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *MemoryStore) Ping(_ context.Context) error {
+	return nil
+}

@@ -1,0 +1,9 @@
+bin/
+server
+server.exe
+photo-worker
+photo-worker.exe
+pdf-worker
+pdf-worker.exe
+*.out
+writable/

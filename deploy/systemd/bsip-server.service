@@ -1,0 +1,22 @@
+[Unit]
+Description=BSIP ETOS Go-Gin HTTP Backend Server
+After=network-online.target mysql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bsip
+Group=bsip
+WorkingDirectory=/opt/bsip-etos
+EnvironmentFile=/etc/bsip-etos/.env
+ExecStart=/opt/bsip-etos/bin/server
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/bsip-etos/public/uploads /opt/bsip-etos/writable
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
