@@ -50,11 +50,12 @@ type Config struct {
 	WritableDir      string
 
 	// SMTP Mailer
-	SMTPHost     string
-	SMTPPort     string
-	SMTPUser     string
-	SMTPPass     string
-	EmailFrom    string
+	SMTPHost      string
+	SMTPPort      string
+	SMTPUser      string
+	SMTPPass      string
+	SMTPCrypto    string
+	EmailFrom     string
 	EmailFromName string
 }
 
@@ -127,12 +128,13 @@ func Load() *Config {
 		PublicUploadsDir: firstEnvDefault("PUBLIC_UPLOADS_DIR", "", "public/uploads"),
 		WritableDir:      firstEnvDefault("WRITABLE_DIR", "", "writable"),
 
-		SMTPHost:      firstEnv("SMTP_HOST", "email.SMTPHost"),
-		SMTPPort:      firstEnvDefault("SMTP_PORT", "email.SMTPPort", "587"),
-		SMTPUser:      firstEnv("SMTP_USER", "email.SMTPUser"),
+		SMTPHost:      strings.TrimSpace(firstEnv("SMTP_HOST", "email.SMTPHost")),
+		SMTPPort:      strings.TrimSpace(firstEnvDefault("SMTP_PORT", "email.SMTPPort", "587")),
+		SMTPUser:      strings.TrimSpace(firstEnv("SMTP_USER", "email.SMTPUser")),
 		SMTPPass:      firstEnv("SMTP_PASS", "email.SMTPPass"),
-		EmailFrom:     firstEnvDefault("EMAIL_FROM_ADDRESS", "email.fromEmail", "noreply@bsi-patriot.id"),
-		EmailFromName: firstEnvDefault("EMAIL_FROM_NAME", "email.fromName", "BSIP ETOS"),
+		SMTPCrypto:    strings.ToLower(strings.TrimSpace(firstEnvDefault("SMTP_CRYPTO", "email.SMTPCrypto", "tls"))),
+		EmailFrom:     strings.TrimSpace(firstEnvDefault("EMAIL_FROM_ADDRESS", "email.fromEmail", "")),
+		EmailFromName: strings.TrimSpace(firstEnvDefault("EMAIL_FROM_NAME", "email.fromName", "BSIP ETOS")),
 	}
 }
 

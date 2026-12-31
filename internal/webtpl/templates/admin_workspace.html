@@ -34,6 +34,9 @@
             </div>
             {{end}}
 
+            <!-- Summary Cards Row (diisi otomatis sesuai modul laporan gaya CI4) -->
+            <div id="summary-cards-row" class="row d-none"></div>
+
             <div class="row">
                 <div class="col-12">
                     <div class="card">
@@ -76,40 +79,79 @@
     const DATA = {{.payload_json}};
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || "";
     const root = document.getElementById("workspace-content");
+    const summaryRow = document.getElementById("summary-cards-row");
 
     function esc(v) {
         if (v === null || v === undefined) return "";
         return String(v).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
     }
 
-    function renderBootstrapTable(id, rows, cols) {
+    function fmtNum(v, dec) {
+        var n = Number(v || 0);
+        if (isNaN(n)) return String(v || '0');
+        return n.toLocaleString('id-ID', { minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0 });
+    }
+
+    function renderSummaryCards(cards) {
+        if (!cards || !cards.length) { summaryRow.classList.add('d-none'); return; }
+        summaryRow.classList.remove('d-none');
+        var colCls = cards.length === 3 ? 'col-xl-4 col-md-6' : (cards.length === 5 ? 'col-xl col-md-6' : 'col-xl-3 col-md-6');
+        summaryRow.innerHTML = cards.map(c => `
+            <div class="${colCls}">
+                <div class="card">
+                    <div class="card-body d-flex justify-content-between">
+                        <div>
+                            <p class="text-truncate font-size-14 mb-2">${esc(c.title)}</p>
+                            <h4 class="mb-2" id="${esc(c.id || '')}">${esc(c.value)}</h4>
+                            <p class="text-muted mb-0">${esc(c.desc)}</p>
+                        </div>
+                        <div class="avatar-sm">
+                            <span class="avatar-title bg-light ${esc(c.color || 'text-primary')} rounded-3">
+                                <i class="${esc(c.icon || 'ri-bar-chart-line')} font-size-24"></i>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>`).join('');
+    }
+
+    function renderBootstrapTable(id, rows, colSpecs) {
         if (!Array.isArray(rows) || rows.length === 0) {
             return '<div class="alert alert-light border text-muted mb-0">Belum ada data yang ditampilkan.</div>';
         }
-        const keys = cols || Object.keys(rows[0]);
-        let html = '<div class="table-responsive"><table id="' + id + '" class="table table-bordered table-hover align-middle mb-0" style="width:100%"><thead class="table-light"><tr>'
-            + keys.map(k => '<th>' + esc(k.replace(/_/g, ' ').toUpperCase()) + '</th>').join('') + '</tr></thead><tbody>';
-        for (const r of rows) {
-            html += '<tr>' + keys.map(k => '<td>' + esc(r[k]) + '</td>').join('') + '</tr>';
-        }
+        const specs = colSpecs || Object.keys(rows[0])
+            .filter(k => k !== 'id' && k !== 'id_bsu' && k !== 'bulan_angka' && k !== 'password')
+            .map(k => ({ key: k, title: k.replace(/_/g, ' ').toUpperCase() }));
+        let html = '<div class="table-responsive"><table id="' + id + '" class="table table-hover table-centered dt-responsive nowrap" style="width:100%"><thead class="table-light"><tr><th class="text-center" style="width:45px;">No</th>'
+            + specs.map(s => '<th class="' + (s.cls || '') + '">' + esc(s.title) + '</th>').join('') + '</tr></thead><tbody>';
+        rows.forEach((r, idx) => {
+            html += '<tr><td class="text-center">' + (idx + 1) + '</td>' + specs.map(s => {
+                var val = s.render ? s.render(r) : esc(r[s.key] ?? '-');
+                return '<td class="' + (s.cls || '') + '">' + val + '</td>';
+            }).join('') + '</tr>';
+        });
         return html + '</tbody></table></div>';
     }
 
-    function initDT(selector) {
+    function initClientDT(selector) {
         if (window.jQuery && $.fn.DataTable && $(selector).length) {
             var dt = $(selector).DataTable({
                 responsive: true, autoWidth: false, pageLength: 25,
+                lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
                 language: {
                     search: '', searchPlaceholder: 'Cari data...',
-                    info: 'Menampilkan _START_–_END_ dari _TOTAL_',
-                    paginate: { previous: '‹', next: '›' }
+                    lengthMenu: 'Tampilkan _MENU_ data',
+                    info: 'Menampilkan _START_–_END_ dari _TOTAL_ data',
+                    infoEmpty: 'Tidak ada data',
+                    zeroRecords: 'Data tidak ditemukan',
+                    paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' }
                 }
             });
             if (typeof attachPageJump === 'function') attachPageJump(dt);
         }
     }
 
-    function startAsyncPdf(pdfType, minDate, maxDate, kecamatan) {
+    function startAsyncPdf(pdfType, minDate, maxDate, kecamatan, kelurahan, rw) {
         var modalEl = document.getElementById('pdfExportModal');
         var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
         var spinner = document.getElementById('pdfModalSpinner');
@@ -121,7 +163,10 @@
         msg.textContent = 'Mengantrekan export PDF ke worker Go...';
         modal.show();
 
-        var body = new URLSearchParams({ min_date: minDate, max_date: maxDate, kecamatan: kecamatan });
+        var body = new URLSearchParams({
+            min_date: minDate || '', max_date: maxDate || '',
+            kecamatan: kecamatan || '', kelurahan: kelurahan || '', rw: rw || ''
+        });
         fetch('/dashboard/laporan/queue_export_pdf/' + pdfType, {
             method: 'POST',
             headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF },
@@ -159,73 +204,316 @@
           });
     }
 
-    const reportEndpoints = {
-        "admin/totalpenyetoran": { data: "/dashboard/laporan/totalpenyetoran_data", pdf: "penyetoran" },
-        "admin/rekap_lapak": { data: "/dashboard/laporan/rekap_lapak_data", pdf: "" },
-        "admin/rekap_bsu": { data: "/dashboard/laporan/rekap_bsu_data", pdf: "rekap_bsu_list" },
-        "admin/rekap_bsu_bulanan": { data: "/dashboard/laporan/rekap_bsu_bulanan_data", pdf: "rekap_bsu" },
-        "admin/rekap_item_sampah_bsu": { data: "/dashboard/laporan/rekap_item_sampah_bsu_data", pdf: "rekap_item_sampah" },
-        "admin/rekap_rw": { data: "/dashboard/laporan/rekap_rw_data", pdf: "rekap_rw" },
-        "admin/rekap_kecamatan": { data: "/dashboard/laporan/rekap_kecamatan_data", pdf: "rekap_kecamatan" }
+    const canSeeFinance = DATA.can_see_finance !== false;
+
+    // Definisi kolom resmi CI4 (menyembunyikan id_bsu, bulan_angka, id, id_lapak, dll.)
+    const reportSpecs = {
+        "admin/rekap_bsu_bulanan": {
+            url: "/dashboard/laporan/rekap_bsu_bulanan_data",
+            pdf: "rekap_bsu",
+            showWilayah: true,
+            cards: [
+                { id: "card-total-rows", title: "Total Baris Rekap", value: "0", desc: "BSU x Bulan Terdata", icon: "ri-home-7-line", color: "text-primary" },
+                { id: "card-total-berat", title: "Total Berat (Halaman)", value: "0 Kg", desc: "Akumulasi Berat", icon: "ri-scales-2-line", color: "text-success" },
+                { id: "card-total-nilai", title: "Total Tabungan (Halaman)", value: "Rp 0", desc: "Nilai Rekap BSU", icon: "ri-money-dollar-circle-line", color: "text-warning" },
+                { id: "card-total-setor", title: "Total Penyetoran", value: "0 Sesi", desc: "Jumlah Setor BSU", icon: "ri-archive-line", color: "text-info" }
+            ],
+            columns: [
+                { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
+                { title: "Bulan / Tahun", data: "nama_bulan", render: (d, t, r) => `<span class="fw-semibold">${esc(r.nama_bulan || '')} ${esc(r.tahun || '')}</span>` },
+                { title: "Nama BSU", data: "nama_bsu", render: d => `<span class="fw-semibold">${esc(d || '-')}</span>` },
+                { title: "PIC BSU", data: "pic_bsu", defaultContent: "-" },
+                { title: "Kelurahan", data: "nama_kelurahan", defaultContent: "-" },
+                { title: "RW", data: "nama_rw", className: "text-center", defaultContent: "-" },
+                { title: "Jumlah Setor", data: "jumlah_setor", className: "text-center", render: d => `<span class="badge bg-info-subtle text-info">${esc(d || 0)} sesi</span>` },
+                { title: "Total Berat (Kg)", data: "total_berat", className: "text-end fw-semibold", render: d => `${esc(d || '0,00')} Kg` },
+                { title: "Total Tabungan (Rp)", data: "total_tabungan", className: "text-end fw-semibold text-success", render: d => `Rp ${esc(d || '0')}` },
+                { title: "Nasabah Setor", data: "total_nasabah_setor", className: "text-center", defaultContent: "0" }
+            ]
+        },
+        "admin/rekap_item_sampah_bsu": {
+            url: "/dashboard/laporan/rekap_item_sampah_bsu_data",
+            pdf: "rekap_item_sampah",
+            showWilayah: true,
+            cards: [
+                { id: "card-total-rows", title: "Jumlah Item Tercatat", value: "0", desc: "Sesuai Filter Aktif", icon: "ri-stack-line", color: "text-primary" },
+                { id: "card-total-berat", title: "Total Berat Item", value: "0 Kg", desc: "Akumulasi Halaman", icon: "ri-scales-2-line", color: "text-success" },
+                { id: "card-total-nilai", title: "Total Nilai Sampah", value: "Rp 0", desc: "Akumulasi Halaman", icon: "ri-money-dollar-circle-line", color: "text-warning" }
+            ],
+            columns: [
+                { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
+                { title: "Bulan / Tahun", data: "nama_bulan", render: (d, t, r) => `<span class="fw-semibold">${esc(r.nama_bulan || '')} ${esc(r.tahun || '')}</span>` },
+                { title: "Nama BSU", data: "nama_bsu", render: d => `<span class="fw-semibold">${esc(d || '-')}</span>` },
+                { title: "Kelurahan", data: "nama_kelurahan", defaultContent: "-" },
+                { title: "RW", data: "nama_rw", className: "text-center", defaultContent: "-" },
+                { title: "Jenis Sampah", data: "jenis_sampah", render: d => `<span class="badge ${String(d).toLowerCase()==='organik' ? 'bg-success-subtle text-success' : 'bg-primary-subtle text-primary'}">${esc(d || '-')}</span>` },
+                { title: "Tipe Sampah", data: "tipe_sampah", defaultContent: "-" },
+                { title: "Nama Sampah", data: "nama_sampah", defaultContent: "-" },
+                { title: "Total Berat (Kg)", data: "total_berat", className: "text-end fw-semibold", render: d => `${esc(d || '0,00')} Kg` },
+                { title: "Total Nilai (Rp)", data: "total_nilai", className: "text-end fw-semibold text-success", render: d => `Rp ${esc(d || '0')}` }
+            ]
+        },
+        "admin/totalpenyetoran": {
+            url: "/dashboard/laporan/totalpenyetoran_data",
+            pdf: "penyetoran",
+            showWilayah: true,
+            cards: [
+                { id: "card-total-rows", title: "Total Sesi Setor", value: "0", desc: "Sesuai Filter Aktif", icon: "ri-archive-line", color: "text-primary" },
+                { id: "card-total-berat", title: "Total Berat (Halaman)", value: "0 Kg", desc: "Akumulasi Berat", icon: "ri-scales-2-line", color: "text-success" }
+            ],
+            columns: (function () {
+                var cols = [
+                    { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
+                    { title: "Nama BSU", data: "nama_bsu", render: d => `<span class="fw-semibold">${esc(d || '-')}</span>` },
+                    { title: "Lapak", data: "nama_lapak", defaultContent: "-" },
+                    { title: "Tanggal", data: "tgl_display", className: "text-center", defaultContent: "-" },
+                    { title: "Kelurahan", data: "nama_kelurahan", defaultContent: "-" },
+                    { title: "PIC BSU", data: "koordinator", defaultContent: "-" },
+                    { title: "Berat (Kg)", data: "total_berat_all", className: "text-end fw-semibold", render: d => `${esc(d || '0,00')} Kg` }
+                ];
+                if (canSeeFinance) {
+                    cols.push({ title: "Tabungan (Rp)", data: "total_tabungan_all", className: "text-end fw-semibold text-success", render: d => `Rp ${esc(d || '0')}` });
+                }
+                cols.push(
+                    { title: "Nasabah Setor", data: "nasabah_setor", className: "text-center", defaultContent: "0" },
+                    { title: "Status", data: "is_online", orderable: false, className: "text-center", render: d => d ? '<span class="badge bg-success">Aktif</span>' : '<span class="badge bg-secondary">Offline</span>' }
+                );
+                return cols;
+            })()
+        },
+        "admin/rekap_lapak": {
+            url: "/dashboard/laporan/rekap_lapak_data",
+            pdf: "",
+            showWilayah: true,
+            cards: [
+                { id: "card-total-rows", title: "Total Transaksi Lapak", value: "0", desc: "BSU x Lapak x Bulan", icon: "ri-store-2-line", color: "text-primary" },
+                { id: "card-total-berat", title: "Total Berat (Halaman)", value: "0 Kg", desc: "Akumulasi Berat", icon: "ri-scales-2-line", color: "text-success" },
+                { id: "card-total-nilai", title: "Total Nilai (Halaman)", value: "Rp 0", desc: "Nilai ke BSU", icon: "ri-money-dollar-circle-line", color: "text-warning" }
+            ],
+            columns: [
+                { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
+                { title: "Bulan / Tahun", data: "nama_bulan", render: (d, t, r) => `<span class="fw-semibold">${esc(r.nama_bulan || '')} ${esc(r.tahun || '')}</span>` },
+                { title: "Nama Lapak", data: "nama_lapak", render: d => `<span class="fw-semibold">${esc(d || '-')}</span>` },
+                { title: "Kecamatan Lapak", data: "kecamatan_lapak", defaultContent: "-" },
+                { title: "Nama BSU", data: "nama_bsu", defaultContent: "-" },
+                { title: "Kecamatan BSU", data: "kecamatan_bsu", defaultContent: "-" },
+                { title: "Jumlah Setor", data: "jumlah_setor", className: "text-center", defaultContent: "0" },
+                { title: "Total Berat (Kg)", data: "total_berat", className: "text-end fw-semibold", render: d => `${esc(d || '0,00')} Kg` },
+                { title: "Total Nilai (Rp)", data: "total_nilai", className: "text-end fw-semibold text-success", render: d => `Rp ${esc(d || '0')}` }
+            ]
+        },
+        "admin/rekap_bsu": {
+            url: "/dashboard/laporan/rekap_bsu_data",
+            pdf: "rekap_bsu_list",
+            showWilayah: true,
+            showStatus: true,
+            cards: [
+                { id: "card-total-rows", title: "Jumlah BSU", value: "0", desc: "Sesuai Filter", icon: "ri-store-2-line", color: "text-primary" },
+                { id: "card-total-setor", title: "Total Sesi (Halaman)", value: "0", desc: "Sesi Penimbangan", icon: "ri-scales-2-line", color: "text-warning" },
+                { id: "card-total-berat", title: "Total Berat (Halaman)", value: "0 Kg", desc: "Akumulasi Berat", icon: "ri-recycle-line", color: "text-success" }
+            ],
+            columns: [
+                { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
+                { title: "Nama BSU", data: "nama_bsu", render: d => `<span class="fw-semibold">${esc(d || '-')}</span>` },
+                { title: "Alamat", data: "alamat", defaultContent: "-" },
+                { title: "RW", data: "nama_rw", className: "text-center", defaultContent: "-" },
+                { title: "Kelurahan", data: "nama_kelurahan", defaultContent: "-" },
+                { title: "Kecamatan", data: "nama_kecamatan", defaultContent: "-" },
+                { title: "Status", data: "is_active", className: "text-center", render: d => Number(d) === 1 ? '<span class="badge bg-success">Aktif</span>' : '<span class="badge bg-danger">Tidak Aktif</span>' },
+                { title: "Jumlah Sesi", data: "jumlah_sesi", className: "text-center", defaultContent: "0" },
+                { title: "Total Berat (Kg)", data: "total_kg", className: "text-end fw-semibold", render: d => `${esc(d || '0,00')} Kg` }
+            ]
+        },
+        "admin/rekap_rw": {
+            url: "/dashboard/laporan/rekap_rw_data",
+            pdf: "rekap_rw",
+            showWilayah: true,
+            cards: [
+                { id: "card-total-rows", title: "Total Penyetoran RW", value: "0", desc: "Sesuai Filter", icon: "ri-community-line", color: "text-primary" },
+                { id: "card-total-berat", title: "Total Berat (Halaman)", value: "0 Kg", desc: "Akumulasi Berat", icon: "ri-scales-2-line", color: "text-success" },
+                { id: "card-total-nilai", title: "Total Nilai (Halaman)", value: "Rp 0", desc: "Akumulasi Nilai", icon: "ri-money-dollar-circle-line", color: "text-warning" }
+            ],
+            columns: [
+                { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
+                { title: "Tanggal", data: "tgl_penimbangan_fmt", className: "text-center", defaultContent: "-" },
+                { title: "Kecamatan", data: "kecamatan", defaultContent: "-" },
+                { title: "Kelurahan", data: "kelurahan", defaultContent: "-" },
+                { title: "RW", data: "nama_rw", className: "text-center", defaultContent: "-" },
+                { title: "Nama BSU", data: "nama_bsu", render: d => `<span class="fw-semibold">${esc(d || '-')}</span>` },
+                { title: "Lapak", data: "nama_lapak", defaultContent: "-" },
+                { title: "Total Berat (Kg)", data: "total_berat", className: "text-end fw-semibold", render: d => `${esc(d || '0,00')} Kg` },
+                { title: "Total Nilai (Rp)", data: "total_nilai", className: "text-end fw-semibold text-success", render: d => `Rp ${esc(d || '0')}` }
+            ]
+        },
+        "admin/rekap_kecamatan": {
+            url: "/dashboard/laporan/rekap_kecamatan_data",
+            pdf: "rekap_kecamatan",
+            showWilayah: false,
+            cards: [
+                { id: "card-total-rows", title: "Jumlah Kecamatan", value: "0", desc: "Ada Aktivitas Setor", icon: "ri-map-pin-line", color: "text-primary" },
+                { id: "card-total-setor", title: "Total Penyetoran", value: "0 Sesi", desc: "Akumulasi Kecamatan", icon: "ri-archive-line", color: "text-info" },
+                { id: "card-total-berat", title: "Total Berat Keseluruhan", value: "0 Kg", desc: "Akumulasi Kecamatan", icon: "ri-scales-2-line", color: "text-success" },
+                { id: "card-total-nilai", title: "Total Nilai", value: "Rp 0", desc: "Akumulasi Kecamatan", icon: "ri-money-dollar-circle-line", color: "text-warning" }
+            ],
+            columns: [
+                { title: "No", data: null, orderable: false, className: "text-center", render: (d, t, r, m) => m.settings._iDisplayStart + m.row + 1 },
+                { title: "Kecamatan", data: "kecamatan", render: d => `<span class="fw-semibold">${esc(d || '-')}</span>` },
+                { title: "Jumlah BSU", data: "jumlah_bsu", className: "text-center", defaultContent: "0" },
+                { title: "Jumlah RW", data: "jumlah_rw", className: "text-center", defaultContent: "0" },
+                { title: "Jumlah Setor", data: "jumlah_setor", className: "text-center", defaultContent: "0" },
+                { title: "Total Berat (Kg)", data: "total_berat", className: "text-end fw-semibold", render: d => `${esc(d || '0,00')} Kg` },
+                { title: "Total Nilai (Rp)", data: "total_nilai", className: "text-end fw-semibold text-success", render: d => `Rp ${esc(d || '0')}` }
+            ]
+        }
     };
 
     const v = DATA.view || "";
 
-    // 1. 7 Laporan Server-Side DataTables + Export PDF Asinkron
-    if (reportEndpoints[v]) {
-        const ep = reportEndpoints[v];
+    // 1. 7 Laporan Server-Side DataTables (Pagination + Page Jump + Hide Internal IDs + Summary Cards)
+    if (reportSpecs[v]) {
+        const spec = reportSpecs[v];
+        renderSummaryCards(spec.cards);
+
         root.innerHTML = `
-            <div class="row g-2 align-items-end mb-3">
-                <div class="col-md-2"><label class="form-label small fw-semibold">Dari Tanggal</label><input id="f-min" type="date" class="form-control form-control-sm"></div>
-                <div class="col-md-2"><label class="form-label small fw-semibold">Sampai Tanggal</label><input id="f-max" type="date" class="form-control form-control-sm"></div>
-                <div class="col-md-3"><label class="form-label small fw-semibold">Kecamatan</label><input id="f-kec" type="text" class="form-control form-control-sm" placeholder="Semua Kecamatan"></div>
-                <div class="col-md-2"><label class="form-label small fw-semibold">Cari</label><input id="f-q" type="text" class="form-control form-control-sm" placeholder="Kata kunci..."></div>
-                <div class="col-md-3 d-flex gap-2">
-                    <button id="btn-load" class="btn btn-primary btn-sm"><i class="ri-filter-3-line me-1"></i>Filter</button>
-                    ${ep.pdf ? '<button id="btn-pdf" class="btn btn-danger btn-sm"><i class="ri-file-pdf-line me-1"></i>Export PDF</button>' : ''}
+            <div class="row mb-3 align-items-end g-2">
+                ${spec.showWilayah ? `
+                    <div class="col-md-2"><label class="form-label font-size-13 text-muted">Kecamatan:</label><input id="f-kec" type="text" class="form-control form-control-sm" placeholder="Semua Kecamatan"></div>
+                    <div class="col-md-2"><label class="form-label font-size-13 text-muted">Kelurahan:</label><input id="f-kel" type="text" class="form-control form-control-sm" placeholder="Semua Kelurahan"></div>
+                    <div class="col-md-1"><label class="form-label font-size-13 text-muted">RW:</label><input id="f-rw" type="text" class="form-control form-control-sm" placeholder="RW"></div>
+                ` : ''}
+                ${spec.showStatus ? `
+                    <div class="col-md-2"><label class="form-label font-size-13 text-muted">Status:</label>
+                        <select id="f-status" class="form-select form-select-sm"><option value="">Semua Status</option><option value="1">Aktif</option><option value="0">Tidak Aktif</option></select>
+                    </div>
+                ` : ''}
+                <div class="col-md-2"><label class="form-label font-size-13 text-muted">Dari Tanggal:</label><input id="f-min" type="date" class="form-control form-control-sm"></div>
+                <div class="col-md-2"><label class="form-label font-size-13 text-muted">Sampai Tanggal:</label><input id="f-max" type="date" class="form-control form-control-sm"></div>
+                <div class="col-md-3 d-flex gap-1">
+                    <button type="button" id="btn-filter" class="btn btn-primary btn-sm" title="Filter"><i class="ri-filter-line me-1"></i>Filter</button>
+                    <button type="button" id="btn-reset" class="btn btn-light btn-sm" title="Reset"><i class="ri-refresh-line"></i></button>
+                    ${spec.pdf ? '<button type="button" id="btn-pdf" class="btn btn-danger btn-sm"><i class="ri-file-pdf-line me-1"></i>Export PDF</button>' : ''}
                 </div>
             </div>
-            <div id="dt-box"></div>`;
+            <div class="table-responsive">
+                <table id="reportServerTable" class="table table-hover table-centered dt-responsive nowrap" style="width:100%;">
+                    <thead class="table-light"></thead>
+                    <tbody></tbody>
+                </table>
+            </div>`;
 
-        async function loadDT() {
-            const qs = new URLSearchParams({
-                draw: "1", start: "0", length: "50",
-                min_date: document.getElementById("f-min").value,
-                max_date: document.getElementById("f-max").value,
-                kecamatan: document.getElementById("f-kec").value,
-                "search[value]": document.getElementById("f-q").value
-            });
-            const res = await fetch(ep.data + "?" + qs.toString(), { headers: { "X-Requested-With": "XMLHttpRequest" } });
-            const j = await res.json();
-            document.getElementById("dt-box").innerHTML = renderBootstrapTable("reportTable", j.data || []);
+        function parseIDNum(str) {
+            if (typeof str === 'number') return str;
+            var s = String(str || '0').replace(/\./g, '').replace(',', '.');
+            var n = parseFloat(s);
+            return isNaN(n) ? 0 : n;
         }
-        document.getElementById("btn-load").onclick = loadDT;
-        if (ep.pdf) {
-            document.getElementById("btn-pdf").onclick = () => startAsyncPdf(
-                ep.pdf,
-                document.getElementById("f-min").value,
-                document.getElementById("f-max").value,
-                document.getElementById("f-kec").value
+
+        if (window.jQuery && $.fn.DataTable) {
+            var dt = $('#reportServerTable').DataTable({
+                processing: true,
+                serverSide: true,
+                responsive: true,
+                autoWidth: false,
+                pageLength: 25,
+                lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
+                ajax: {
+                    url: spec.url,
+                    type: 'GET',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    data: function (d) {
+                        d.min_date = document.getElementById('f-min')?.value || '';
+                        d.max_date = document.getElementById('f-max')?.value || '';
+                        d.kecamatan = document.getElementById('f-kec')?.value || '';
+                        d.kelurahan = document.getElementById('f-kel')?.value || '';
+                        d.rw = document.getElementById('f-rw')?.value || '';
+                        d.status = document.getElementById('f-status')?.value || '';
+                    },
+                    dataSrc: function (json) {
+                        var rows = json.data || [];
+                        var elRows = document.getElementById('card-total-rows');
+                        if (elRows) elRows.textContent = fmtNum(json.recordsFiltered || rows.length, 0);
+
+                        var sumB = 0, sumN = 0, sumS = 0;
+                        rows.forEach(r => {
+                            sumB += parseIDNum(r.total_berat ?? r.total_berat_all ?? r.total_kg ?? 0);
+                            sumN += parseIDNum(r.total_tabungan ?? r.total_nilai ?? r.total_tabungan_all ?? 0);
+                            sumS += Number(r.jumlah_setor ?? r.jumlah_sesi ?? 0);
+                        });
+                        var elB = document.getElementById('card-total-berat');
+                        if (elB) elB.textContent = fmtNum(sumB, 2) + ' Kg';
+                        var elN = document.getElementById('card-total-nilai');
+                        if (elN) elN.textContent = 'Rp ' + fmtNum(sumN, 0);
+                        var elS = document.getElementById('card-total-setor');
+                        if (elS) elS.textContent = fmtNum(sumS, 0) + ' Sesi';
+                        return rows;
+                    }
+                },
+                columns: spec.columns,
+                dom: "<'row mb-2'<'col-sm-12 col-md-6 d-flex align-items-center gap-2'lB><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row mt-2 align-items-center'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7 d-flex justify-content-md-end'p>>",
+                buttons: [
+                    { extend: 'copy', className: 'btn-light btn-xs' },
+                    { extend: 'excel', className: 'btn-success btn-xs' },
+                    { extend: 'colvis', className: 'btn-info btn-xs', text: '<i class="mdi mdi-eye-outline"></i>' }
+                ],
+                language: {
+                    processing: 'Memuat data...',
+                    search: '', searchPlaceholder: 'Cari data...',
+                    lengthMenu: 'Tampilkan _MENU_',
+                    info: 'Menampilkan _START_–_END_ dari _TOTAL_ data',
+                    infoEmpty: 'Tidak ada data',
+                    zeroRecords: 'Tidak ada data yang cocok',
+                    paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' }
+                }
+            });
+            if (typeof attachPageJump === 'function') attachPageJump(dt);
+            $('#vertical-menu-btn').on('click', function () { setTimeout(() => dt.columns.adjust().responsive.recalc(), 350); });
+
+            document.getElementById('btn-filter').onclick = () => dt.ajax.reload();
+            document.getElementById('btn-reset').onclick = () => {
+                ['f-min','f-max','f-kec','f-kel','f-rw','f-status'].forEach(id => { var el = document.getElementById(id); if (el) el.value = ''; });
+                dt.search('').ajax.reload();
+            };
+        }
+        if (spec.pdf) {
+            document.getElementById('btn-pdf').onclick = () => startAsyncPdf(
+                spec.pdf,
+                document.getElementById('f-min')?.value || '',
+                document.getElementById('f-max')?.value || '',
+                document.getElementById('f-kec')?.value || '',
+                document.getElementById('f-kel')?.value || '',
+                document.getElementById('f-rw')?.value || ''
             );
         }
-        loadDT();
         return;
     }
 
     // 2. Rekap Jenis Sampah + Sync PDF
     if (v === "admin/jenis_sampah") {
+        renderSummaryCards([
+            { title: "Total Produk Sampah", value: fmtNum(DATA.total_produk || 0, 0), desc: "Kategori Terdata", icon: "ri-stack-line", color: "text-primary" },
+            { title: "Total Berat Sampah", value: fmtNum(DATA.total_berat || 0, 2) + " Kg", desc: "Sesuai Periode", icon: "ri-scales-2-line", color: "text-success" }
+        ]);
         root.innerHTML = `
-            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+            <div class="d-flex justify-content-between align-items-end mb-3 flex-wrap gap-2">
                 <form method="GET" action="/dashboard/laporan/jenis_sampah" class="d-flex gap-2 align-items-end flex-wrap">
-                    <div><label class="form-label small fw-semibold mb-1">Dari Tanggal</label><input type="date" name="start_date" value="${esc(DATA.start_date)}" class="form-control form-control-sm"></div>
-                    <div><label class="form-label small fw-semibold mb-1">Sampai Tanggal</label><input type="date" name="end_date" value="${esc(DATA.end_date)}" class="form-control form-control-sm"></div>
-                    <button type="submit" class="btn btn-primary btn-sm">Terapkan</button>
+                    <div><label class="form-label font-size-13 text-muted mb-1">Dari Tanggal:</label><input type="date" name="start_date" value="${esc(DATA.start_date)}" class="form-control form-control-sm"></div>
+                    <div><label class="form-label font-size-13 text-muted mb-1">Sampai Tanggal:</label><input type="date" name="end_date" value="${esc(DATA.end_date)}" class="form-control form-control-sm"></div>
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="ri-filter-line me-1"></i>Terapkan</button>
                 </form>
                 <a class="btn btn-danger btn-sm" target="_blank" href="/dashboard/laporan/export_pdf_rekap_sampah?start_date=${encodeURIComponent(DATA.start_date || '')}&end_date=${encodeURIComponent(DATA.end_date || '')}">
                     <i class="ri-file-pdf-line me-1"></i> Export PDF Rekap Sampah
                 </a>
-            </div>` + renderBootstrapTable("jenisSampahTable", DATA.list_sampah || []);
-        initDT("#jenisSampahTable");
+            </div>` + renderBootstrapTable("jenisSampahTable", DATA.list_sampah || [], [
+                { key: "jenis_sampah", title: "Jenis Sampah", render: r => `<span class="badge ${String(r.jenis_sampah).toLowerCase()==='organik' ? 'bg-success-subtle text-success' : 'bg-primary-subtle text-primary'}">${esc(r.jenis_sampah)}</span>` },
+                { key: "tipe_sampah", title: "Tipe Sampah" },
+                { key: "nama_sampah", title: "Nama Sampah" },
+                { key: "total_berat", title: "Total Berat (Kg)", cls: "text-end fw-semibold", render: r => fmtNum(r.total_berat, 2) + ' Kg' },
+                { key: "harga_beli_nasabah", title: "Harga / Kg", cls: "text-end", render: r => 'Rp ' + fmtNum(r.harga_beli_nasabah, 0) },
+                { key: "total_nilai", title: "Total Nilai (Rp)", cls: "text-end fw-semibold text-success", render: r => 'Rp ' + fmtNum(r.total_nilai, 0) }
+            ]);
+        initClientDT("#jenisSampahTable");
         return;
     }
 
@@ -290,7 +578,7 @@
                 <span id="online-info" class="text-muted small">Klik tombol di kanan untuk mengecek status online 5 menit terakhir.</span>
                 <button id="btn-ping" class="btn btn-outline-success btn-sm"><i class="ri-refresh-line me-1"></i>Refresh Status Online BSU</button>
             </div>` + renderBootstrapTable("mapsTable", DATA.locations || []);
-        initDT("#mapsTable");
+        initClientDT("#mapsTable");
         document.getElementById("btn-ping").onclick = async () => {
             const res = await fetch("/dashboard/peta/bsu_status", { headers: { "X-Requested-With": "XMLHttpRequest" } });
             const rows = await res.json();
@@ -300,7 +588,7 @@
         return;
     }
 
-    // 7. Role Access Matrix (c/r/u/d toggles wired to admin_scripts AJAX)
+    // 7. Role Access Matrix
     if (v === "admin/role_access") {
         const menus = DATA.menuAccess || [];
         const roleId = DATA.role ? DATA.role.id : 0;
@@ -320,7 +608,7 @@
         return;
     }
 
-    // 8. Master Data & User Sistem (with Excel Template Download + Import)
+    // 8. Master Data & User Sistem
     const masterMap = {
         "admin/masterbsu": { key: "bsu", tpl: "/manage/import/template/bsu", imp: "/manage/import/bsu" },
         "admin/koorlap": { key: "koorlap", tpl: "/manage/import/template/koorlap", imp: "/manage/import/koorlap" },
@@ -339,14 +627,14 @@
                     <button type="submit" class="btn btn-primary btn-sm text-nowrap"><i class="ri-upload-2-line me-1"></i>Import Excel</button>
                 </form>
             </div>` + renderBootstrapTable("masterTable", DATA[m.key] || []);
-        initDT("#masterTable");
+        initClientDT("#masterTable");
         return;
     }
 
     // 9. Banner, Role, Menu, Submenu
     const fallbackRows = DATA.banner || DATA.roles || DATA.menus || DATA.submenu || [];
     root.innerHTML = renderBootstrapTable("genericTable", Array.isArray(fallbackRows) ? fallbackRows : [DATA]);
-    initDT("#genericTable");
+    initClientDT("#genericTable");
 })();
 </script>
 </body>
