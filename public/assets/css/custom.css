@@ -1,0 +1,73 @@
+/* =========================
+   DASHBOARD BACKGROUND
+========================= */
+.main-content {
+    background-image: url("../images/background.png");
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    min-height: 100vh;
+}
+
+/* Optional biar konten kebaca */
+.page-content {
+    background: rgba(255, 255, 255, 0.92);
+    padding: 20px;
+    border-radius: 12px;
+}
+
+/* 1. Dorong konten agar turun dari bawah Topbar */
+.main-content {
+    margin-top: 70px;
+    /* Sesuaikan dengan tinggi navbar Anda */
+}
+
+/* 2. Beri nafas pada konten dalam */
+.page-content {
+    padding-top: 24px !important;
+}
+
+/* 3. Membuat Sidebar yang Aktif berwarna Putih */
+body[data-sidebar="dark"] .vertical-menu #sidebar-menu ul li.mm-active>a {
+    color: #ffffff !important;
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+body[data-sidebar="dark"] .vertical-menu #sidebar-menu ul li.mm-active>a i {
+    color: #ffffff !important;
+}
+
+/* 4. Warna teks submenu yang aktif */
+.vertical-menu #sidebar-menu ul li.mm-active .sub-menu li.active a {
+    color: #ffffff !important;
+    font-weight: bold;
+}
+
+/* 5. Judul submenu panjang (mis. "Rekap Item Sampah per BSU") tidak terpotong.
+      Ikon & teks disusun flex supaya baris kedua rata dengan teks, bukan jatuh
+      ke bawah ikon. Berlaku untuk sidebar terbuka maupun menu melayang saat ciut. */
+#sidebar-menu ul li ul.sub-menu li a {
+    display: flex;
+    align-items: flex-start;
+    white-space: normal;
+    line-height: 1.4;
+}
+
+#sidebar-menu ul li ul.sub-menu li a > i { flex: 0 0 auto; }
+#sidebar-menu ul li ul.sub-menu li a > span { flex: 1 1 auto; min-width: 0; padding-top: 1px; }
+
+/* 6. Sidebar ciut (mode bawaan): menu melayang dilebarkan dari 190px ke 250px
+      (nilai template di app.min.css), submenu tingkat ketiga ikut bergeser. */
+.vertical-collpsed .vertical-menu #sidebar-menu > ul > li:hover > a {
+    width: calc(250px + 70px);
+}
+
+.vertical-collpsed .vertical-menu #sidebar-menu > ul > li:hover > ul,
+.vertical-collpsed .vertical-menu #sidebar-menu > ul > li:hover > ul a {
+    width: 250px;
+}
+
+.vertical-collpsed .vertical-menu #sidebar-menu > ul ul li:hover > ul {
+    left: 250px;
+    width: 250px;
+}

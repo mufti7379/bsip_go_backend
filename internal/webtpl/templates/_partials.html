@@ -1,0 +1,312 @@
+{{define "auth_header"}}<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>{{if .title}}{{.title}}{{else}}Login Akun{{end}}</title>
+
+    <link rel="shortcut icon" href="/assets/images/logo%20bsip.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="/assets/css/auth-icons.min.css" rel="stylesheet">
+    <link href="/assets/css/tailwind-auth.min.css" rel="stylesheet">
+    <link href="/assets/css/auth-modern.css?v=2" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .auth-visual {
+            background: radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.15), transparent 40%),
+                        radial-gradient(circle at 80% 80%, rgba(255, 255, 255, 0.12), transparent 45%),
+                        linear-gradient(135deg, #047857 0%, #059669 45%, #0d9488 100%);
+        }
+    </style>
+</head>
+<body class="bg-white">
+{{end}}
+
+{{define "auth_footer"}}
+    <script>
+        document.querySelectorAll('[data-toggle-password]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var input = document.getElementById(btn.getAttribute('data-toggle-password'));
+                var icon  = btn.querySelector('i');
+                var isHidden = input.type === 'password';
+                input.type = isHidden ? 'text' : 'password';
+                icon.classList.toggle('ri-eye-line', !isHidden);
+                icon.classList.toggle('ri-eye-off-line', isHidden);
+            });
+        });
+    </script>
+</body>
+</html>
+{{end}}
+
+{{define "admin_header"}}<!doctype html>
+<html lang="id">
+<head>
+    <meta charset="utf-8" />
+    <title>{{if .title}}{{.title}}{{else}}BSIP Controller{{end}}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="application-name" content="BSIP ETOS">
+    <meta name="csrf-token" content="{{.csrf_token}}">
+
+    <link rel="shortcut icon" href="/assets/images/logo%20bsip.svg">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1" integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ" crossorigin="anonymous"></script>
+
+    <link rel="stylesheet" href="/assets/libs/@fullcalendar/core/main.min.css" type="text/css">
+    <link rel="stylesheet" href="/assets/libs/@fullcalendar/daygrid/main.min.css" type="text/css">
+    <link rel="stylesheet" href="/assets/libs/@fullcalendar/bootstrap/main.min.css" type="text/css">
+    <link rel="stylesheet" href="/assets/libs/@fullcalendar/timegrid/main.min.css" type="text/css">
+
+    <link href="/assets/css/bootstrap.min.css" id="bootstrap-style" rel="stylesheet" />
+    <link href="/assets/css/icons.min.css" rel="stylesheet" />
+    <link href="/assets/css/app.min.css" id="app-style" rel="stylesheet" />
+    <link href="/assets/css/custom.css?v=2" rel="stylesheet">
+    {{if .is_modern}}
+    <link href="/assets/css/laporan-modern.css?v=3" rel="stylesheet">
+    {{end}}
+</head>
+<body data-sidebar="dark" data-keep-enlarged="true" class="vertical-collpsed{{if .is_modern}} lp-modern{{end}}">
+    <div id="layout-wrapper">
+{{end}}
+
+{{define "admin_topbar"}}
+<header id="page-topbar">
+    <div class="navbar-header">
+        <div class="d-flex">
+            <div class="navbar-brand-box">
+                <a href="/dashboard" class="logo logo-light">
+                    <span class="logo-sm">
+                        <img src="/assets/images/resik.png" alt="logo-sm" height="20">
+                    </span>
+                    <span class="logo-lg">
+                        <img src="/assets/images/resik.png" alt="logo-lg" height="46">
+                    </span>
+                </a>
+            </div>
+            <button type="button" class="btn btn-sm px-3 font-size-24 header-item waves-effect" id="vertical-menu-btn">
+                <i class="ri-menu-2-line align-middle"></i>
+            </button>
+        </div>
+
+        <div class="d-flex align-items-center">
+            <div class="dropdown d-none d-lg-inline-block ms-1">
+                <button type="button" class="btn header-item noti-icon waves-effect" data-toggle="fullscreen">
+                    <i class="ri-fullscreen-line"></i>
+                </button>
+            </div>
+
+            <div class="dropdown d-inline-block user-dropdown">
+                <button type="button" class="btn header-item waves-effect d-flex align-items-center gap-2" data-bs-toggle="dropdown">
+                    {{if .user_foto_url}}
+                        <img class="rounded-circle header-profile-user" src="{{.user_foto_url}}" alt="User" style="width:36px; height:36px; object-fit:cover;">
+                    {{else}}
+                        <span class="rounded-circle d-inline-flex align-items-center justify-content-center bg-primary text-white fw-bold" style="width:36px; height:36px; font-size:14px; flex-shrink:0;">
+                            {{firstInitial .user_name}}
+                        </span>
+                    {{end}}
+                    <span class="d-none d-xl-inline-block ms-1 fw-medium">
+                        {{if .user_name}}{{.user_name}}{{else}}{{.user_email}}{{end}}
+                    </span>
+                    <i class="mdi mdi-chevron-down d-none d-xl-inline-block"></i>
+                </button>
+
+                <div class="dropdown-menu dropdown-menu-end">
+                    <div class="dropdown-header px-3 py-2 border-bottom">
+                        <p class="mb-0 fw-semibold text-truncate" style="max-width: 150px;">
+                            {{if .user_name}}{{.user_name}}{{else}}User{{end}}
+                        </p>
+                        <small class="text-muted">{{if .user_jabatan}}{{.user_jabatan}}{{else}}Role {{.role_id}}{{end}}</small>
+                    </div>
+                    <a class="dropdown-item" href="/profile">
+                        <i class="ri-user-line align-middle me-1"></i> Profile
+                    </a>
+                    <a class="dropdown-item" href="/profile/devices">
+                        <i class="ri-device-line align-middle me-1"></i> Kelola Perangkat
+                    </a>
+                    <div class="dropdown-divider"></div>
+                    <a class="dropdown-item text-danger" href="/logout">
+                        <i class="ri-shut-down-line align-middle me-1"></i> Logout
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</header>
+{{end}}
+
+{{define "sidebar_item"}}
+{{$cur := .cur}}
+{{range .items}}
+    {{$hasChild := gt (len .Children) 0}}
+    {{$isActive := isActiveURL .URL $cur}}
+    {{$anyChild := and $hasChild (hasActiveChild .Children $cur)}}
+    <li class="{{if or $isActive $anyChild}}mm-active{{end}}">
+        {{if $hasChild}}
+            <a href="javascript: void(0);" class="has-arrow waves-effect {{if or $isActive $anyChild}}active{{end}}">
+                {{if .Icon}}<i class="{{.Icon}}"></i>{{end}}
+                <span>{{.Title}}</span>
+            </a>
+            <ul class="sub-menu {{if $anyChild}}mm-show{{end}}" aria-expanded="{{if $anyChild}}true{{else}}false{{end}}">
+                {{template "sidebar_item" (dict "items" .Children "cur" $cur)}}
+            </ul>
+        {{else}}
+            <a href="{{urlPath .URL}}" class="waves-effect {{if $isActive}}active{{end}}">
+                {{if .Icon}}<i class="{{.Icon}}"></i>{{else}}<i class="ri-checkbox-blank-circle-line"></i>{{end}}
+                <span>{{.Title}}</span>
+            </a>
+        {{end}}
+    </li>
+{{end}}
+{{end}}
+
+{{define "admin_sidebar"}}
+<div class="vertical-menu">
+    <div data-simplebar class="h-100">
+        <div class="user-profile text-center mt-3">
+            <div>
+                <a href="/profile">
+                    {{if .user_foto_url}}
+                        <img src="{{.user_foto_url}}" class="avatar-md rounded-circle" style="object-fit:cover;">
+                    {{else}}
+                        <span class="avatar-md rounded-circle d-inline-flex align-items-center justify-content-center bg-primary text-white fw-bold" style="font-size:26px;">
+                            {{firstInitial .user_name}}
+                        </span>
+                    {{end}}
+                </a>
+            </div>
+            <div class="mt-3">
+                <h4 class="font-size-16 mb-1">
+                    <a href="/profile" class="text-reset">
+                        {{if .user_name}}{{.user_name}}{{else}}{{.user_email}}{{end}}
+                    </a>
+                </h4>
+                <span class="text-muted">
+                    <i class="ri-record-circle-line text-success"></i>
+                    {{if .user_jabatan}}{{.user_jabatan}}{{else}}Online{{end}}
+                </span>
+            </div>
+        </div>
+
+        <div id="sidebar-menu">
+            <ul class="metismenu list-unstyled" id="side-menu">
+                {{$cur := .current_path}}
+                {{range .sidebar}}
+                    {{if .IsTitle}}
+                        <li class="menu-title">{{.Menu}}</li>
+                    {{end}}
+                    {{if gt (len .Submenu) 0}}
+                        {{template "sidebar_item" (dict "items" .Submenu "cur" $cur)}}
+                    {{end}}
+                {{end}}
+            </ul>
+        </div>
+    </div>
+</div>
+{{end}}
+
+{{define "admin_footer"}}
+<footer class="footer">
+    <div class="container-fluid">
+        <div class="row">
+            <div class="col-sm-6">{{yearNow}} &copy; Etos</div>
+            <div class="col-sm-6 text-sm-end">Crafted by Etos Grup</div>
+        </div>
+    </div>
+</footer>
+{{end}}
+
+{{define "admin_scripts"}}
+<style>
+    .btn-xs { padding: 0.2rem 0.4rem !important; font-size: 0.7rem !important; line-height: 1.2 !important; border-radius: 0.2rem !important; }
+    .dt-buttons { margin-left: 10px !important; gap: 2px !important; }
+    .dataTables_filter { margin-right: 10px !important; display: flex; justify-content: flex-start; }
+    .dataTables_filter input { width: 150px !important; height: 28px !important; font-size: 0.8rem !important; margin-left: 0 !important; }
+    .dataTables_filter label { margin-bottom: 0 !important; }
+</style>
+
+<script src="/assets/libs/jquery/jquery.min.js"></script>
+<script src="/assets/libs/bootstrap/js/bootstrap.bundle.min.js"></script>
+<script src="/assets/libs/metismenu/metisMenu.min.js"></script>
+<script src="/assets/libs/simplebar/simplebar.min.js"></script>
+<script src="/assets/libs/node-waves/waves.min.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.26.25" integrity="sha384-nLoOnA/BDh8A/jxqtckg4DumuCGOBYUnNJLZdQz/zfYNp3wcjGSoWTAzgko06G/2" crossorigin="anonymous"></script>
+<script src="/assets/libs/@fullcalendar/core/main.min.js"></script>
+<script src="/assets/libs/@fullcalendar/bootstrap/main.min.js"></script>
+<script src="/assets/libs/@fullcalendar/daygrid/main.min.js"></script>
+<script src="/assets/libs/@fullcalendar/timegrid/main.min.js"></script>
+<script src="/assets/libs/@fullcalendar/interaction/main.min.js"></script>
+
+<script src="/assets/libs/datatables.net/js/jquery.dataTables.min.js"></script>
+<script src="/assets/libs/datatables.net-bs4/js/dataTables.bootstrap4.min.js"></script>
+<script src="/assets/libs/datatables.net-buttons/js/dataTables.buttons.min.js"></script>
+<script src="/assets/libs/datatables.net-buttons-bs4/js/buttons.bootstrap4.min.js"></script>
+<script src="/assets/libs/jszip/jszip.min.js"></script>
+<script src="/assets/libs/pdfmake/build/pdfmake.min.js"></script>
+<script src="/assets/libs/pdfmake/build/vfs_fonts.js"></script>
+<script src="/assets/libs/datatables.net-buttons/js/buttons.html5.min.js"></script>
+<script src="/assets/libs/datatables.net-buttons/js/buttons.print.min.js"></script>
+<script src="/assets/libs/datatables.net-buttons/js/buttons.colVis.min.js"></script>
+<script src="/assets/libs/datatables.net-responsive/js/dataTables.responsive.min.js"></script>
+<script src="/assets/libs/datatables.net-responsive-bs4/js/responsive.bootstrap4.min.js"></script>
+<script src="/assets/js/app.js"></script>
+
+<script>
+    function attachPageJump(table) {
+        if (!table || !table.table) return;
+        var $wrapper = $(table.table().container());
+        var $paginate = $wrapper.find('.dataTables_paginate').first();
+        if (!$paginate.length || $wrapper.find('.dt-page-jump').length) return;
+        var $jump = $('<span class="dt-page-jump d-inline-flex align-items-center gap-1 ms-2"><span class="text-muted small">Ke hal:</span><input type="number" min="1" class="form-control form-control-sm" style="width:60px;"></span>');
+        var $input = $jump.find('input');
+        $paginate.after($jump);
+        $input.on('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                var info = table.page.info();
+                var val = parseInt($input.val(), 10) || 1;
+                if (info.pages && val > info.pages) val = info.pages;
+                table.page(Math.max(0, val - 1)).draw('page');
+                $input.val('');
+            }
+        });
+        function updatePlaceholder() {
+            var info = table.page.info();
+            $input.attr('placeholder', (info.pages ? (info.page + 1) : 0) + '/' + info.pages).attr('max', info.pages || 1);
+        }
+        table.on('draw', updatePlaceholder);
+        updatePlaceholder();
+    }
+
+    $(document).ready(function () {
+        const Toast = Swal.mixin({
+            toast: true,
+            position: 'top-end',
+            showConfirmButton: false,
+            timer: 3000,
+            timerProgressBar: true
+        });
+        window.showToast = function (icon, message) { Toast.fire({ icon: icon, title: message }); };
+
+        let csrfName = '{{.csrf_field_name}}';
+        let csrfHash = '{{.csrf_token}}';
+        $(document).off('change', '.menu-access, .submenu-access').on('change', '.menu-access, .submenu-access', function (e) {
+            e.stopImmediatePropagation();
+            const $this = $(this);
+            const data = { roleId: $this.data('role'), menuId: $this.data('menu'), submenuId: $this.data('submenu'), [csrfName]: csrfHash };
+            const targetUrl = data.submenuId ? '/system/role/change-submenu-access' : '/system/role/change-access';
+            $.ajax({
+                url: targetUrl, type: 'POST', data: data, dataType: 'JSON',
+                headers: { 'X-CSRF-TOKEN': csrfHash },
+                success: function (res) {
+                    if (res.csrf_hash) csrfHash = res.csrf_hash;
+                    showToast((res.status === 'success' || res.status === true) ? 'success' : 'error', res.message || 'Akses diperbarui');
+                },
+                error: function () { showToast('error', 'Terjadi kesalahan sistem server.'); }
+            });
+        });
+    });
+</script>
+{{end}}

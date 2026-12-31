@@ -29,11 +29,13 @@ RUN apk add --no-cache ca-certificates tzdata wget \
 COPY --from=builder /out/server /usr/local/bin/server
 COPY --from=builder /out/photo-worker /usr/local/bin/photo-worker
 COPY --from=builder /out/pdf-worker /usr/local/bin/pdf-worker
+COPY --chown=bsip:bsip public/assets /app/public/assets
 
 ENV TZ=Asia/Jakarta \
     GIN_MODE=release \
     ETOS_ENV=production \
     PORT=8080 \
+    PUBLIC_ASSETS_DIR=/app/public/assets \
     PUBLIC_UPLOADS_DIR=/app/public/uploads \
     WRITABLE_DIR=/app/writable
 

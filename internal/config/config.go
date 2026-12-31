@@ -45,6 +45,7 @@ type Config struct {
 	OSCAccessKey    string
 	OSCSecretKey    string
 	OSCSignedURLTTL time.Duration
+	PublicAssetsDir string
 	PublicUploadsDir string
 	WritableDir      string
 
@@ -122,6 +123,7 @@ func Load() *Config {
 		OSCAccessKey:     strings.TrimSpace(os.Getenv("OCI_OS_ACCESS_KEY")),
 		OSCSecretKey:     strings.TrimSpace(os.Getenv("OCI_OS_SECRET_KEY")),
 		OSCSignedURLTTL:  time.Duration(signedTTL) * time.Second,
+		PublicAssetsDir:  firstEnvDefault("PUBLIC_ASSETS_DIR", "", "public/assets"),
 		PublicUploadsDir: firstEnvDefault("PUBLIC_UPLOADS_DIR", "", "public/uploads"),
 		WritableDir:      firstEnvDefault("WRITABLE_DIR", "", "writable"),
 

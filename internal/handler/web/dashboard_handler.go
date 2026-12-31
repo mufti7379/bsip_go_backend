@@ -46,9 +46,5 @@ func (h *DashboardHandler) Index(c *gin.Context) {
 		"user_name":   sess.NamaLengkap,
 		"role_id":     sess.RoleID,
 	}
-	if h.tpl != nil && h.tpl.WantsHTML(c) {
-		h.tpl.Render(c, http.StatusOK, "dashboard.html", data)
-		return
-	}
-	c.JSON(http.StatusOK, data)
+	webtpl.Respond(c, http.StatusOK, data)
 }

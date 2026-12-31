@@ -35,6 +35,7 @@ func TestPhase15MetricsTrustedProxyAndFullSSRViews(t *testing.T) {
 		CORSAllowedOrigins: []string{"https://bsi-patriot.id"},
 		TrustedProxies:     []string{"127.0.0.1/32"},
 		MetricsToken:       "prom-scrape-secret",
+		PublicAssetsDir:    "../public/assets",
 		PublicUploadsDir:   filepath.Join(tmpDir, "uploads"),
 		WritableDir:        filepath.Join(tmpDir, "writable"),
 		Location:           config.LoadLocationWIB(),
@@ -193,6 +194,20 @@ func TestPhase15MetricsTrustedProxyAndFullSSRViews(t *testing.T) {
 		!strings.Contains(body, `bsip_http_requests_total{tier="web",route="GET /dashboard",status="200"} 1`) ||
 		!strings.Contains(body, "bsip_http_request_duration_seconds_sum") {
 		t.Fatalf("unexpected /metrics output (%d):\n%s", mW.Code, body)
+	}
+
+	// 5. Verify CI4 theme static assets are served cleanly via /assets/*
+	for _, assetPath := range []string{
+		"/assets/css/dashboard-modern.css",
+		"/assets/css/auth-modern.css",
+		"/assets/css/laporan-modern.css",
+		"/assets/images/resik.png",
+	} {
+		aw := httptest.NewRecorder()
+		engine.ServeHTTP(aw, httptest.NewRequest(http.MethodGet, assetPath, nil))
+		if aw.Code != http.StatusOK || aw.Body.Len() == 0 {
+			t.Fatalf("expected static CI4 theme asset %s -> 200 non-empty, got %d (%d bytes)", assetPath, aw.Code, aw.Body.Len())
+		}
 	}
 }
 

@@ -51,6 +51,8 @@ type AktivitasRow struct {
 	Koordinator      string  `json:"koordinator"`
 	NamaKelurahan    string  `json:"nama_kelurahan"`
 	LastActive       *string `json:"last_active"`
+	BuktiFoto        *string `json:"bukti_foto,omitempty"`
+	BuktiURL         string  `json:"bukti_url,omitempty"`
 }
 
 type CalendarEvent struct {
@@ -296,7 +298,7 @@ func (r *MySQLDashboardRepo) GetAktivitasTerbaru(ctx context.Context, limit int)
 	}
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT t.id, DATE_FORMAT(t.tgl_penimbangan, '%Y-%m-%d'), COALESCE(t.total_berat_all,0), COALESCE(t.total_tabungan_all,0),
-		       COALESCE(b.nama_bsu,''), COALESCE(b.nama_pic,''), COALESCE(kl.nama_kelurahan,''), b.last_ping
+		       COALESCE(b.nama_bsu,''), COALESCE(b.nama_pic,''), COALESCE(kl.nama_kelurahan,''), b.last_ping, t.bukti_foto
 		FROM t_penimbangan t
 		LEFT JOIN m_bsu b ON b.id = t.id_user
 		LEFT JOIN m_rw rw ON rw.id = b.id_rw
@@ -312,12 +314,17 @@ func (r *MySQLDashboardRepo) GetAktivitasTerbaru(ctx context.Context, limit int)
 	for rows.Next() {
 		var a AktivitasRow
 		var ping sql.NullTime
-		if err := rows.Scan(&a.ID, &a.TglPenimbangan, &a.TotalBeratAll, &a.TotalTabunganAll, &a.NamaBSU, &a.Koordinator, &a.NamaKelurahan, &ping); err != nil {
+		var bukti sql.NullString
+		if err := rows.Scan(&a.ID, &a.TglPenimbangan, &a.TotalBeratAll, &a.TotalTabunganAll, &a.NamaBSU, &a.Koordinator, &a.NamaKelurahan, &ping, &bukti); err != nil {
 			return nil, err
 		}
 		if ping.Valid {
 			s := ping.Time.Format("2006-01-02 15:04:05")
 			a.LastActive = &s
+		}
+		if bukti.Valid && bukti.String != "" {
+			v := bukti.String
+			a.BuktiFoto = &v
 		}
 		out = append(out, a)
 	}

@@ -1,0 +1,329 @@
+/*
+ * Tema halaman Laporan (dashboard/laporan/*), Pengguna (manage/pengguna/*) dan
+ * Data BSU (manage/bsu), disamakan dengan gaya Dashboard & halaman login: sudut
+ * membulat, hijau lembut, tombol pill.
+ *
+ * Cara kerja: layouts/header.php menambahkan class "lp-modern" ke <body> dan memuat
+ * file ini HANYA di halaman-halaman tersebut (daftar URL-nya ada di header.php). Semua aturan di sini di-scope ke body.lp-modern,
+ * jadi markup Bootstrap/template yang sudah ada (kartu, filter, tabel DataTables,
+ * modal) cukup ditata ulang -- tidak ada perubahan HTML/JS di view laporan.
+ * Warna tema diatur di variabel di bawah.
+ */
+body.lp-modern {
+    --lp-primary: #059669;
+    --lp-primary-dark: #047857;
+    --lp-soft: #ecfdf5;
+    --lp-soft-2: #d1fae5;
+    --lp-panel-from: #34d399;
+    --lp-panel-to: #059669;
+    --lp-text: #0b0b0b;
+    --lp-text-2: #52514e;
+    --lp-muted: #898781;
+    --lp-line: #e1e0d9;
+    --lp-border: rgba(11, 11, 11, 0.08);
+    --lp-head-bg: #f7f8f7;
+
+    background-color: #f4f7f5;
+}
+
+/* ---------- Judul halaman ---------- */
+.lp-modern .page-title-box {
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    padding-bottom: 20px;
+}
+
+.lp-modern .page-title-box h4 {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    text-transform: none;
+    color: var(--lp-text);
+}
+
+.lp-modern .page-title-box .breadcrumb { font-size: 12.5px; }
+.lp-modern .page-title-box .breadcrumb a { color: var(--lp-primary-dark); }
+
+/* ---------- Kartu ---------- */
+.lp-modern .page-content .card {
+    border: 1px solid var(--lp-border);
+    border-radius: 24px;
+    box-shadow: 0 10px 30px -18px rgba(5, 150, 105, 0.35);
+    margin-bottom: 16px;
+}
+
+.lp-modern .page-content .card > .card-header:first-child { border-radius: 23px 23px 0 0; }
+.lp-modern .page-content .card > .card-header[aria-expanded="false"] { border-radius: 23px; }
+.lp-modern .page-content .card-body { padding: 20px; }
+
+.lp-modern .page-content .card-title {
+    font-size: 15px;
+    font-weight: 700;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--lp-text);
+}
+
+/* Header kartu RW / BSU yang bisa dilipat (gradien inline di view diganti tema) */
+.lp-modern .rw-card-header,
+.lp-modern .bsu-card-header {
+    padding: 12px 18px !important;
+    background: radial-gradient(circle at 10% 0%, rgba(255, 255, 255, 0.25), transparent 45%),
+                linear-gradient(150deg, var(--lp-panel-from) 0%, var(--lp-panel-to) 100%) !important;
+    border-bottom: 0;
+}
+
+/* Kartu ringkasan (judul + angka + ikon avatar) */
+.lp-modern .page-content .card-body > .avatar-sm .avatar-title {
+    color: var(--lp-primary-dark) !important;
+    background: var(--lp-soft) !important;
+    border-radius: 14px !important;
+}
+
+.lp-modern .page-content .card-body:has(> .avatar-sm) h4 {
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+}
+
+.lp-modern .page-content .card-body:has(> .avatar-sm) p:first-child { color: var(--lp-text-2); }
+
+/* ---------- Form & filter ---------- */
+.lp-modern .page-content .form-label { font-weight: 600; color: var(--lp-text-2) !important; }
+
+.lp-modern .form-control,
+.lp-modern .form-select {
+    border-color: var(--lp-line);
+    border-radius: 12px;
+}
+
+.lp-modern .form-control-sm,
+.lp-modern .form-select-sm { min-height: 34px; }
+
+.lp-modern .form-control:focus,
+.lp-modern .form-select:focus {
+    border-color: var(--lp-primary);
+    box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.15);
+}
+
+/* ---------- Tombol ---------- */
+.lp-modern .btn { font-weight: 600; }
+
+.lp-modern .btn:not(.btn-group > .btn):not(.dt-buttons .btn):not(.btn-close) {
+    border-radius: 999px;
+}
+
+.lp-modern .btn-sm:not(.btn-group > .btn):not(.dt-buttons .btn) { padding: 0.32rem 0.85rem; }
+
+.lp-modern .btn-primary {
+    color: #fff;
+    background-color: var(--lp-primary);
+    border-color: var(--lp-primary);
+    box-shadow: 0 8px 18px -10px rgba(5, 150, 105, 0.8);
+}
+
+.lp-modern .btn-primary:hover,
+.lp-modern .btn-primary:focus,
+.lp-modern .btn-primary:active {
+    background-color: var(--lp-primary-dark) !important;
+    border-color: var(--lp-primary-dark) !important;
+}
+
+.lp-modern .btn-outline-primary {
+    color: var(--lp-primary-dark);
+    border-color: var(--lp-primary);
+}
+
+.lp-modern .btn-outline-primary:hover,
+.lp-modern .btn-outline-primary:active {
+    color: #fff !important;
+    background-color: var(--lp-primary) !important;
+    border-color: var(--lp-primary) !important;
+}
+
+.lp-modern .btn-light {
+    color: var(--lp-text-2);
+    background-color: #f0f1ef;
+    border-color: #f0f1ef;
+}
+
+.lp-modern .btn-light:hover { background-color: #e6e8e5; border-color: #e6e8e5; }
+
+.lp-modern .dt-buttons { gap: 4px; }
+.lp-modern .dt-buttons .btn { border-radius: 10px !important; }
+
+/* ---------- Tabel ---------- */
+.lp-modern .page-content .table { font-size: 13.5px; }
+.lp-modern .page-content .table > :not(caption) > * > * { vertical-align: middle; }
+
+.lp-modern .page-content .table > thead > tr > th,
+.lp-modern .page-content .table > thead.table-light > tr > th {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--lp-text-2);
+    background-color: var(--lp-head-bg) !important;
+    box-shadow: none !important;
+    border-bottom: 0 !important;
+}
+
+.lp-modern .page-content .table > thead > tr > th:first-child { border-radius: 12px 0 0 12px; }
+.lp-modern .page-content .table > thead > tr > th:last-child  { border-radius: 0 12px 12px 0; }
+
+.lp-modern .page-content .table > tfoot > tr > td,
+.lp-modern .page-content .table > tfoot > tr > th {
+    color: var(--lp-primary-dark);
+    background-color: var(--lp-soft) !important;
+    box-shadow: none !important;
+    border: 0;
+}
+
+.lp-modern .page-content .table > tfoot > tr > :first-child { border-radius: 12px 0 0 12px; }
+.lp-modern .page-content .table > tfoot > tr > :last-child  { border-radius: 0 12px 12px 0; }
+
+.lp-modern .page-content .table-hover > tbody > tr:hover > * {
+    --bs-table-accent-bg: #f6faf8;
+    background-color: #f6faf8;
+}
+
+/* DataTables */
+.lp-modern .dataTables_filter input {
+    width: 220px !important;
+    height: 36px !important;
+    padding: 6px 14px;
+    font-size: 13px !important;
+    border-radius: 999px !important;
+}
+
+.lp-modern .dataTables_length select { border-radius: 12px; }
+.lp-modern .dataTables_info { font-size: 12.5px; color: var(--lp-muted); }
+
+.lp-modern .pagination .page-link {
+    margin: 0 2px;
+    color: var(--lp-text-2);
+    border-color: var(--lp-line);
+    border-radius: 10px !important;
+}
+
+.lp-modern .pagination .page-item.active .page-link {
+    color: #fff;
+    background-color: var(--lp-primary);
+    border-color: var(--lp-primary);
+}
+
+/* ---------- Badge, alert, modal ---------- */
+.lp-modern .page-content .badge {
+    padding: 0.4em 0.75em;
+    font-weight: 600;
+    border-radius: 999px;
+}
+
+.lp-modern .alert { border: 0; border-radius: 16px; }
+.lp-modern .alert-info { color: #075e54; background-color: var(--lp-soft); }
+
+.lp-modern .modal-content { border: 0; border-radius: 20px; }
+.lp-modern .modal-header { border-radius: 20px 20px 0 0; }
+.lp-modern .modal-footer { border-radius: 0 0 20px 20px; }
+
+/* ---------- Peta (dashboard/peta) ---------- */
+.lp-modern .peta-filter-card .form-control,
+.lp-modern .peta-filter-card .form-select { min-height: 36px; }
+
+/* Garis kiri berwarna (status online/offline) diset inline di JS -- jangan ditimpa,
+   cukup tambah garis tipis di tiga sisi lainnya. */
+.lp-modern .peta-page .location-item {
+    border-top: 1px solid var(--lp-border) !important;
+    border-right: 1px solid var(--lp-border) !important;
+    border-bottom: 1px solid var(--lp-border) !important;
+    box-shadow: 0 8px 20px -16px rgba(5, 150, 105, 0.45) !important;
+}
+
+/* Kartu peta mengisi kolom setinggi layar -- margin bawah tema akan memotong peta. */
+.lp-modern .peta-map-col > .card { margin-bottom: 0; }
+
+.lp-modern .peta-page .leaflet-popup-content-wrapper { border-radius: 18px; }
+
+/* ---------- Mobile ---------- */
+@media (max-width: 767.98px) {
+    /* Peta: halaman tidak lagi dikunci setinggi layar. Peta di atas dengan tinggi
+       tetap, daftar BSU di bawahnya (bisa digulir sendiri). */
+    .lp-modern .page-content.peta-page {
+        height: auto !important;
+        overflow: visible !important;
+        padding: 12px !important;
+    }
+
+    .lp-modern .peta-page > .container-fluid.h-100 { height: auto !important; }
+
+    .lp-modern .peta-map-col.h-100 {
+        order: -1;
+        height: 55vh !important;
+        min-height: 320px;
+        margin-bottom: 12px;
+    }
+
+    .lp-modern .peta-list-col.h-100 { height: auto !important; }
+    .lp-modern .peta-list-col #locationList { max-height: 70vh; }
+
+    .lp-modern .page-title-box { flex-direction: column; align-items: flex-start !important; padding-bottom: 14px; }
+    .lp-modern .page-title-box h4 { font-size: 19px; }
+
+    .lp-modern .page-content .card { border-radius: 20px; margin-bottom: 12px; }
+    .lp-modern .page-content .card > .card-header:first-child { border-radius: 19px 19px 0 0; }
+    .lp-modern .page-content .card > .card-header[aria-expanded="false"] { border-radius: 19px; }
+    .lp-modern .page-content .card-body { padding: 16px; }
+
+    /* Kartu ringkasan: 2 per baris, ikon di atas angka */
+    .lp-modern .page-content .row > [class*="col-"]:has(> .card > .card-body > .avatar-sm) {
+        flex: 0 0 50%;
+        max-width: 50%;
+    }
+
+    .lp-modern .page-content .card-body:has(> .avatar-sm) {
+        flex-direction: column-reverse;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 14px;
+    }
+
+    .lp-modern .page-content .card-body:has(> .avatar-sm) h4 { font-size: 17px; margin-bottom: 4px !important; }
+    .lp-modern .page-content .card-body:has(> .avatar-sm) p { font-size: 12px; }
+    .lp-modern .page-content .card-body:has(> .avatar-sm) .text-truncate { white-space: normal; }
+
+    /* Baris filter: 2 kolom, tombol Filter/Reset selebar layar */
+    .lp-modern .page-content .row.align-items-end > .col-md-1,
+    .lp-modern .page-content .row.align-items-end > .col-md-2,
+    .lp-modern .page-content .row.align-items-end > .col-md-3 {
+        flex: 0 0 50%;
+        max-width: 50%;
+    }
+
+    .lp-modern .page-content .row.align-items-end > .col-md-1.d-flex,
+    .lp-modern .page-content .row.align-items-end > .col-md-2.d-flex {
+        flex: 0 0 100%;
+        max-width: 100%;
+    }
+
+    .lp-modern .page-content .row.align-items-end .btn { min-height: 38px; }
+
+    /* Bar kontrol (jumlah, buka/tutup semua, navigasi halaman) boleh turun baris */
+    .lp-modern .page-content .d-flex.justify-content-between { flex-wrap: wrap; gap: 8px; }
+
+    /* DataTables: kolom cari & navigasi halaman selebar layar, rata tengah */
+    .lp-modern .dataTables_filter,
+    .lp-modern .dataTables_filter label,
+    .lp-modern .dataTables_filter input { width: 100% !important; }
+    .lp-modern .dataTables_filter { margin: 4px 0 !important; }
+
+    .lp-modern .dataTables_info,
+    .lp-modern .dataTables_paginate {
+        float: none !important;
+        text-align: center !important;
+        justify-content: center !important;
+        margin-top: 8px;
+    }
+
+    .lp-modern .dataTables_paginate .pagination { justify-content: center !important; flex-wrap: wrap; }
+    .lp-modern .dt-buttons { flex-wrap: wrap; justify-content: center; }
+}
