@@ -2,7 +2,9 @@ package web
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 
 	"bsip-backend/internal/middleware"
 	"bsip-backend/internal/repository"
@@ -52,6 +54,72 @@ func (h *BSUHandler) GetKelurahan(c *gin.Context) {
 func (h *BSUHandler) GetKorlap(c *gin.Context) {
 	rows, _ := h.repo.ListKorlapByWilayah(c.Request.Context(), c.Query("kecamatan"), c.Query("kelurahan"))
 	c.JSON(http.StatusOK, rows)
+}
+
+// WilayahFilterAPI serves live cascading filter options (kecamatan, kelurahan, rw, bsu, lapak)
+// directly from MySQL for all report & master filter bars.
+func (h *BSUHandler) WilayahFilterAPI(c *gin.Context) {
+	kec := strings.TrimSpace(c.Query("kecamatan"))
+	kel := strings.TrimSpace(c.Query("kelurahan"))
+	rw := strings.TrimSpace(c.Query("rw"))
+
+	if q, ok := h.repo.(repository.WilayahFilterQuerier); ok {
+		opts, err := q.QueryWilayahFilterOptions(c.Request.Context(), kec, kel, rw)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memuat data filter wilayah."})
+			return
+		}
+		c.JSON(http.StatusOK, opts)
+		return
+	}
+
+	// Fallback for non-SQL mock repositories in unit tests
+	bsus, _ := h.repo.ListBSUWithPenimbangan(c.Request.Context())
+	lapaks, _ := h.repo.ListLapak(c.Request.Context())
+	kecSet, kelSet, rwSet := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	opts := &repository.WilayahFilterOptions{
+		Kecamatan: []string{}, Kelurahan: []string{}, RW: []string{},
+		BSU: []repository.WilayahBSUOption{}, Lapak: []repository.WilayahLapakOption{},
+	}
+	for _, b := range bsus {
+		if b.NamaKecamatan != "" {
+			kecSet[b.NamaKecamatan] = true
+		}
+		if kec != "" && !strings.EqualFold(b.NamaKecamatan, kec) {
+			continue
+		}
+		if b.NamaKelurahan != "" {
+			kelSet[b.NamaKelurahan] = true
+		}
+		if kel != "" && !strings.EqualFold(b.NamaKelurahan, kel) {
+			continue
+		}
+		if b.NamaRW != "" {
+			rwSet[b.NamaRW] = true
+		}
+		if rw != "" && !strings.EqualFold(b.NamaRW, rw) {
+			continue
+		}
+		opts.BSU = append(opts.BSU, repository.WilayahBSUOption{ID: b.ID, NamaBSU: b.NamaBSU})
+	}
+	for k := range kecSet {
+		opts.Kecamatan = append(opts.Kecamatan, k)
+	}
+	for k := range kelSet {
+		opts.Kelurahan = append(opts.Kelurahan, k)
+	}
+	for k := range rwSet {
+		opts.RW = append(opts.RW, k)
+	}
+	sort.Strings(opts.Kecamatan)
+	sort.Strings(opts.Kelurahan)
+	sort.Strings(opts.RW)
+	for _, l := range lapaks {
+		if kec == "" || strings.EqualFold(l.Domisili, kec) {
+			opts.Lapak = append(opts.Lapak, repository.WilayahLapakOption{ID: l.ID, NamaLapak: l.NamaLapak, Domisili: l.Domisili})
+		}
+	}
+	c.JSON(http.StatusOK, opts)
 }
 
 func (h *BSUHandler) Save(c *gin.Context) {

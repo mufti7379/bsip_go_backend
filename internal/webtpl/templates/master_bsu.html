@@ -261,11 +261,35 @@ $(document).ready(function () {
         language: { search: '', searchPlaceholder: 'Cari BSU...', lengthMenu: 'Tampilkan _MENU_', info: 'Menampilkan _START_–_END_ dari _TOTAL_', paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' } }
     });
     if (typeof attachPageJump === 'function') attachPageJump(dt);
+
+    // Muat filter wilayah cascading langsung dari API MySQL (/dashboard/api/wilayah)
+    async function loadMasterWilayah(level) {
+        var kv = $('#filter-kecamatan').val() || '';
+        var lv = $('#filter-kelurahan').val() || '';
+        var qs = new URLSearchParams();
+        if (kv) qs.set('kecamatan', kv);
+        if (lv) qs.set('kelurahan', lv);
+        try {
+            var res = await fetch('/dashboard/api/wilayah?' + qs.toString(), { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            var opt = await res.json();
+            if (level === 'init') {
+                $('#filter-kecamatan').html('<option value="">-- Semua Kecamatan --</option>' + (opt.kecamatan || []).map(v => '<option value="' + v + '">' + v + '</option>').join(''));
+            }
+            if (level === 'init' || level === 'kec') {
+                $('#filter-kelurahan').html('<option value="">-- Semua Kelurahan --</option>' + (opt.kelurahan || []).map(v => '<option value="' + v + '">' + v + '</option>').join(''));
+            }
+            $('#filter-rw').html('<option value="">-- Semua RW --</option>' + (opt.rw || []).map(v => '<option value="' + v + '">' + v + '</option>').join(''));
+        } catch (e) {}
+    }
+    loadMasterWilayah('init');
+    $('#filter-kecamatan').on('change', function () { $('#filter-kelurahan,#filter-rw').val(''); loadMasterWilayah('kec'); });
+    $('#filter-kelurahan').on('change', function () { $('#filter-rw').val(''); loadMasterWilayah('kel'); });
+
     $('#btn-filter').on('click', function () {
         var kec = $('#filter-kecamatan').val().toLowerCase();
         var kel = $('#filter-kelurahan').val().toLowerCase();
         var rw  = $('#filter-rw').val().toLowerCase();
-        $.fn.dataTable.ext.search.pop();
+        $.fn.dataTable.ext.search = [];
         $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
             var tr = dt.row(dataIndex).node();
             if (!tr) return true;
@@ -278,6 +302,7 @@ $(document).ready(function () {
     });
     $('#btn-reset-filter').on('click', function () {
         $('#filter-kecamatan,#filter-kelurahan,#filter-rw').val('');
+        loadMasterWilayah('init');
         $.fn.dataTable.ext.search = [];
         dt.search('').draw();
     });

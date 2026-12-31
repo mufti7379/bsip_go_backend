@@ -209,6 +209,21 @@ func TestPhase15MetricsTrustedProxyAndFullSSRViews(t *testing.T) {
 			t.Fatalf("expected static CI4 theme asset %s -> 200 non-empty, got %d (%d bytes)", assetPath, aw.Code, aw.Body.Len())
 		}
 	}
+
+	// 6. Verify MySQL-backed cascading wilayah filter API endpoint
+	wilReq := httptest.NewRequest(http.MethodGet, "/dashboard/api/wilayah", nil)
+	wilReq.Header.Set("X-Requested-With", "XMLHttpRequest")
+	for _, ck := range cookies {
+		wilReq.AddCookie(ck)
+	}
+	wilW := httptest.NewRecorder()
+	engine.ServeHTTP(wilW, wilReq)
+	wilBody := wilW.Body.String()
+	if wilW.Code != http.StatusOK || !strings.Contains(wilW.Header().Get("Content-Type"), "application/json") ||
+		!strings.Contains(wilBody, `"kecamatan"`) || !strings.Contains(wilBody, `"kelurahan"`) ||
+		!strings.Contains(wilBody, `"rw"`) || !strings.Contains(wilBody, `"bsu"`) || !strings.Contains(wilBody, `"lapak"`) {
+		t.Fatalf("unexpected /dashboard/api/wilayah response (%d): %s", wilW.Code, wilBody)
+	}
 }
 
 func TestPhase15DeploymentArtifactsPresent(t *testing.T) {

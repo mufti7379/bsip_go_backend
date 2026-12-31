@@ -151,6 +151,9 @@ func New(d Dependencies) *gin.Engine {
 		r.GET("/dashboard", authAll, middleware.RequireRBAC(d.RBACRepo, "dashboard"), d.WebDashboard.Index)
 		r.GET("/dashboard/", authAll, middleware.RequireRBAC(d.RBACRepo, "dashboard"), d.WebDashboard.Index)
 	}
+	if d.WebBSU != nil {
+		r.GET("/dashboard/api/wilayah", authAll, d.WebBSU.WilayahFilterAPI)
+	}
 
 	if d.WebKalender != nil {
 		r.GET("/dashboard/kalender", authAll, middleware.RequireRBAC(d.RBACRepo, "dashboard/kalender"), d.WebKalender.Index)

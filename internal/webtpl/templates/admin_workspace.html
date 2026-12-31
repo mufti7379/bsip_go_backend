@@ -328,6 +328,7 @@
             url: "/dashboard/laporan/rekap_lapak_data",
             pdf: "",
             showWilayah: true,
+            showLapak: true,
             cards: [
                 { id: "card-total-rows", title: "Total Transaksi Lapak", value: "0", desc: "BSU x Lapak x Bulan", icon: "ri-store-2-line", color: "text-primary" },
                 { id: "card-total-berat", title: "Total Berat (Halaman)", value: "0 Kg", desc: "Akumulasi Berat", icon: "ri-scales-2-line", color: "text-success" },
@@ -425,6 +426,9 @@
                     <div class="col-md-2"><label class="form-label font-size-13 text-muted">RW:</label><select id="f-rw" class="form-select form-select-sm"><option value="">-- Semua RW --</option></select></div>
                     <div class="col-md-2"><label class="form-label font-size-13 text-muted">Nama BSU:</label><select id="f-bsu" class="form-select form-select-sm"><option value="">-- Semua BSU --</option></select></div>
                 ` : ''}
+                ${spec.showLapak ? `
+                    <div class="col-md-2"><label class="form-label font-size-13 text-muted">Lapak:</label><select id="f-lapak" class="form-select form-select-sm"><option value="">-- Semua Lapak --</option></select></div>
+                ` : ''}
                 ${spec.showStatus ? `
                     <div class="col-md-2"><label class="form-label font-size-13 text-muted">Status:</label>
                         <select id="f-status" class="form-select form-select-sm"><option value="">-- Semua Status --</option><option value="1">Aktif</option><option value="0">Tidak Aktif</option></select>
@@ -446,28 +450,45 @@
                 </table>
             </div>`;
 
-        // Populate cascading Kecamatan -> Kelurahan -> RW -> BSU dropdowns (gaya CI4)
-        if (spec.showWilayah && Array.isArray(WILAYAH)) {
-            const fKec = document.getElementById('f-kec');
-            const fKel = document.getElementById('f-kel');
-            const fRw  = document.getElementById('f-rw');
-            const fBsu = document.getElementById('f-bsu');
-            const uniq = arr => Array.from(new Set(arr.filter(Boolean))).sort();
+        // Muat & sinkronkan dropdown filter cascading langsung dari API MySQL (/dashboard/api/wilayah)
+        if (spec.showWilayah) {
+            const fKec   = document.getElementById('f-kec');
+            const fKel   = document.getElementById('f-kel');
+            const fRw    = document.getElementById('f-rw');
+            const fBsu   = document.getElementById('f-bsu');
+            const fLapak = document.getElementById('f-lapak');
 
-            uniq(WILAYAH.map(x => x.kecamatan)).forEach(k => { fKec.innerHTML += `<option value="${esc(k)}">${esc(k)}</option>`; });
-            function refreshDropdowns() {
-                const kv = fKec.value, lv = fKel.value, rv = fRw.value, bv = fBsu.value;
-                const byK = WILAYAH.filter(x => !kv || x.kecamatan === kv);
-                fKel.innerHTML = '<option value="">-- Semua Kelurahan --</option>' + uniq(byK.map(x => x.kelurahan)).map(v => `<option value="${esc(v)}" ${v===lv?'selected':''}>${esc(v)}</option>`).join('');
-                const byL = byK.filter(x => !fKel.value || x.kelurahan === fKel.value);
-                fRw.innerHTML = '<option value="">-- Semua RW --</option>' + uniq(byL.map(x => x.rw)).map(v => `<option value="${esc(v)}" ${v===rv?'selected':''}>${esc(v)}</option>`).join('');
-                const byR = byL.filter(x => !fRw.value || x.rw === fRw.value);
-                fBsu.innerHTML = '<option value="">-- Semua BSU --</option>' + byR.map(x => `<option value="${x.id}" ${String(x.id)===bv?'selected':''}>${esc(x.nama_bsu)}</option>`).join('');
+            async function loadWilayahAPI(level) {
+                const kv = fKec.value, lv = fKel.value, rv = fRw.value;
+                const qs = new URLSearchParams();
+                if (kv) qs.set('kecamatan', kv);
+                if (lv) qs.set('kelurahan', lv);
+                if (rv) qs.set('rw', rv);
+                try {
+                    const res = await fetch('/dashboard/api/wilayah?' + qs.toString(), { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                    const opt = await res.json();
+                    if (level === 'init') {
+                        fKec.innerHTML = '<option value="">-- Semua Kecamatan --</option>' + (opt.kecamatan || []).map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+                    }
+                    if (level === 'init' || level === 'kec') {
+                        fKel.innerHTML = '<option value="">-- Semua Kelurahan --</option>' + (opt.kelurahan || []).map(v => `<option value="${esc(v)}" ${v===lv?'selected':''}>${esc(v)}</option>`).join('');
+                    }
+                    if (level === 'init' || level === 'kec' || level === 'kel') {
+                        fRw.innerHTML = '<option value="">-- Semua RW --</option>' + (opt.rw || []).map(v => `<option value="${esc(v)}" ${v===rv?'selected':''}>${esc(v)}</option>`).join('');
+                    }
+                    const curBsu = fBsu.value;
+                    fBsu.innerHTML = '<option value="">-- Semua BSU --</option>' + (opt.bsu || []).map(b => `<option value="${b.id}" ${String(b.id)===curBsu?'selected':''}>${esc(b.nama_bsu)}</option>`).join('');
+                    if (fLapak) {
+                        const curLap = fLapak.value;
+                        fLapak.innerHTML = '<option value="">-- Semua Lapak --</option>' + (opt.lapak || []).map(l => `<option value="${l.id}" ${String(l.id)===curLap?'selected':''}>${esc(l.nama_lapak)}</option>`).join('');
+                    }
+                } catch (e) { console.error('wilayah api error:', e); }
             }
-            refreshDropdowns();
-            fKec.addEventListener('change', () => { fKel.value=''; fRw.value=''; fBsu.value=''; refreshDropdowns(); });
-            fKel.addEventListener('change', () => { fRw.value=''; fBsu.value=''; refreshDropdowns(); });
-            fRw.addEventListener('change', () => { fBsu.value=''; refreshDropdowns(); });
+            loadWilayahAPI('init');
+            fKec.addEventListener('change', () => { fKel.value=''; fRw.value=''; fBsu.value=''; if (fLapak) fLapak.value=''; loadWilayahAPI('kec'); });
+            fKel.addEventListener('change', () => { fRw.value=''; fBsu.value=''; loadWilayahAPI('kel'); });
+            fRw.addEventListener('change', () => { fBsu.value=''; loadWilayahAPI('rw'); });
+            window.__resetWilayahAPI = () => { fKec.value=''; fKel.value=''; fRw.value=''; fBsu.value=''; if (fLapak) fLapak.value=''; loadWilayahAPI('init'); };
         }
 
         function parseIDNum(str) {
@@ -496,6 +517,7 @@
                         d.kelurahan = document.getElementById('f-kel')?.value || '';
                         d.rw = document.getElementById('f-rw')?.value || '';
                         d.id_bsu = document.getElementById('f-bsu')?.value || '';
+                        d.id_lapak = document.getElementById('f-lapak')?.value || '';
                         d.status = document.getElementById('f-status')?.value || '';
                     },
                     dataSrc: function (json) {
@@ -537,7 +559,8 @@
 
             document.getElementById('btn-filter').onclick = () => dt.ajax.reload();
             document.getElementById('btn-reset').onclick = () => {
-                ['f-min','f-max','f-kec','f-kel','f-rw','f-bsu','f-status'].forEach(id => { var el = document.getElementById(id); if (el) el.value = ''; });
+                ['f-min','f-max','f-kec','f-kel','f-rw','f-bsu','f-lapak','f-status'].forEach(id => { var el = document.getElementById(id); if (el) el.value = ''; });
+                if (typeof window.__resetWilayahAPI === 'function') window.__resetWilayahAPI();
                 dt.search('').ajax.reload();
             };
 

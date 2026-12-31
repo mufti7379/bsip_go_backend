@@ -61,12 +61,162 @@ type MasterRepository interface {
 	ListUpcomingAgenda(ctx context.Context, fromDate time.Time) ([]domain.Agenda, error)
 }
 
+type WilayahBSUOption struct {
+	ID      int64  `json:"id"`
+	NamaBSU string `json:"nama_bsu"`
+}
+
+type WilayahLapakOption struct {
+	ID        int64  `json:"id"`
+	NamaLapak string `json:"nama_lapak"`
+	Domisili  string `json:"domisili"`
+}
+
+type WilayahFilterOptions struct {
+	Kecamatan []string             `json:"kecamatan"`
+	Kelurahan []string             `json:"kelurahan"`
+	RW        []string             `json:"rw"`
+	BSU       []WilayahBSUOption   `json:"bsu"`
+	Lapak     []WilayahLapakOption `json:"lapak"`
+}
+
+// WilayahFilterQuerier queries cascading dropdown options directly from MySQL.
+type WilayahFilterQuerier interface {
+	QueryWilayahFilterOptions(ctx context.Context, kecamatan, kelurahan, rw string) (*WilayahFilterOptions, error)
+}
+
 type MySQLMasterRepo struct {
 	db *sql.DB
 }
 
 func NewMySQLMasterRepo(db *sql.DB) *MySQLMasterRepo {
 	return &MySQLMasterRepo{db: db}
+}
+
+func (r *MySQLMasterRepo) QueryWilayahFilterOptions(ctx context.Context, kecamatan, kelurahan, rw string) (*WilayahFilterOptions, error) {
+	kecamatan = strings.TrimSpace(kecamatan)
+	kelurahan = strings.TrimSpace(kelurahan)
+	rw = strings.TrimSpace(rw)
+
+	res := &WilayahFilterOptions{
+		Kecamatan: make([]string, 0),
+		Kelurahan: make([]string, 0),
+		RW:        make([]string, 0),
+		BSU:       make([]WilayahBSUOption, 0),
+		Lapak:     make([]WilayahLapakOption, 0),
+	}
+
+	// 1. Kecamatan (m_korwil + m_korlap)
+	kRows, err := r.db.QueryContext(ctx, `
+		SELECT DISTINCT nama_kecamatan FROM (
+			SELECT nama_kecamatan FROM m_korwil WHERE nama_kecamatan IS NOT NULL AND nama_kecamatan <> ''
+			UNION
+			SELECT nama_kecamatan FROM m_korlap WHERE nama_kecamatan IS NOT NULL AND nama_kecamatan <> ''
+		) t ORDER BY nama_kecamatan ASC`)
+	if err != nil {
+		return nil, err
+	}
+	for kRows.Next() {
+		var s string
+		if err := kRows.Scan(&s); err == nil {
+			res.Kecamatan = append(res.Kecamatan, s)
+		}
+	}
+	kRows.Close()
+
+	// 2. Kelurahan (filtered by kecamatan if provided)
+	kelQ := `SELECT DISTINCT nama_kelurahan FROM m_korlap WHERE nama_kelurahan IS NOT NULL AND nama_kelurahan <> ''`
+	var kelArgs []any
+	if kecamatan != "" {
+		kelQ += ` AND nama_kecamatan = ?`
+		kelArgs = append(kelArgs, kecamatan)
+	}
+	kelQ += ` ORDER BY nama_kelurahan ASC`
+	lRows, err := r.db.QueryContext(ctx, kelQ, kelArgs...)
+	if err != nil {
+		return nil, err
+	}
+	for lRows.Next() {
+		var s string
+		if err := lRows.Scan(&s); err == nil {
+			res.Kelurahan = append(res.Kelurahan, s)
+		}
+	}
+	lRows.Close()
+
+	// 3. RW (filtered by kecamatan & kelurahan)
+	rwQ := `SELECT DISTINCT rw.nama_rw FROM m_rw rw LEFT JOIN m_korlap kl ON kl.id = rw.id_korlap WHERE rw.nama_rw IS NOT NULL AND rw.nama_rw <> ''`
+	var rwArgs []any
+	if kecamatan != "" {
+		rwQ += ` AND kl.nama_kecamatan = ?`
+		rwArgs = append(rwArgs, kecamatan)
+	}
+	if kelurahan != "" {
+		rwQ += ` AND kl.nama_kelurahan = ?`
+		rwArgs = append(rwArgs, kelurahan)
+	}
+	rwQ += ` ORDER BY rw.nama_rw ASC`
+	rRows, err := r.db.QueryContext(ctx, rwQ, rwArgs...)
+	if err != nil {
+		return nil, err
+	}
+	for rRows.Next() {
+		var s string
+		if err := rRows.Scan(&s); err == nil {
+			res.RW = append(res.RW, s)
+		}
+	}
+	rRows.Close()
+
+	// 4. BSU (filtered by kecamatan, kelurahan, rw)
+	bsuQ := `SELECT b.id, b.nama_bsu FROM m_bsu b LEFT JOIN m_rw rw ON rw.id = b.id_rw LEFT JOIN m_korlap kl ON kl.id = rw.id_korlap WHERE 1=1`
+	var bsuArgs []any
+	if kecamatan != "" {
+		bsuQ += ` AND kl.nama_kecamatan = ?`
+		bsuArgs = append(bsuArgs, kecamatan)
+	}
+	if kelurahan != "" {
+		bsuQ += ` AND kl.nama_kelurahan = ?`
+		bsuArgs = append(bsuArgs, kelurahan)
+	}
+	if rw != "" {
+		bsuQ += ` AND rw.nama_rw = ?`
+		bsuArgs = append(bsuArgs, rw)
+	}
+	bsuQ += ` ORDER BY b.nama_bsu ASC`
+	bRows, err := r.db.QueryContext(ctx, bsuQ, bsuArgs...)
+	if err != nil {
+		return nil, err
+	}
+	for bRows.Next() {
+		var o WilayahBSUOption
+		if err := bRows.Scan(&o.ID, &o.NamaBSU); err == nil {
+			res.BSU = append(res.BSU, o)
+		}
+	}
+	bRows.Close()
+
+	// 5. Lapak (filtered by kecamatan if provided)
+	lapQ := `SELECT l.id, l.nama_lapak, COALESCE(kw.nama_kecamatan, '') FROM m_lapak l LEFT JOIN m_korwil kw ON kw.id = l.id_korwil WHERE 1=1`
+	var lapArgs []any
+	if kecamatan != "" {
+		lapQ += ` AND kw.nama_kecamatan = ?`
+		lapArgs = append(lapArgs, kecamatan)
+	}
+	lapQ += ` ORDER BY l.nama_lapak ASC`
+	lpRows, err := r.db.QueryContext(ctx, lapQ, lapArgs...)
+	if err != nil {
+		return nil, err
+	}
+	for lpRows.Next() {
+		var o WilayahLapakOption
+		if err := lpRows.Scan(&o.ID, &o.NamaLapak, &o.Domisili); err == nil {
+			res.Lapak = append(res.Lapak, o)
+		}
+	}
+	lpRows.Close()
+
+	return res, nil
 }
 
 func (r *MySQLMasterRepo) ListBSUWithPenimbangan(ctx context.Context) ([]domain.BSUDetail, error) {
