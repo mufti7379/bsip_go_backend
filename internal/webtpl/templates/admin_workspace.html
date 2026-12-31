@@ -613,11 +613,17 @@
             }
             box.className = 'd-none';
             box.innerHTML = '';
-            var previewUrl = '/dashboard/laporan/export_pdf_rekap_sampah?start_date=' + encodeURIComponent(sd) + '&end_date=' + encodeURIComponent(ed);
-            if (typeof window.pdfOpenPreviewModal === 'function') {
-                window.pdfOpenPreviewModal(previewUrl, previewUrl + '&download=1', 'Preview Export PDF — Rekap Jenis Sampah');
+            if (typeof window.pdfQueueAndPreview === 'function') {
+                window.pdfQueueAndPreview({
+                    queueUrl: '/dashboard/laporan/queue_export_pdf/jenis_sampah',
+                    statusUrl: '/dashboard/laporan/export_pdf_status',
+                    downloadUrl: '/dashboard/laporan/download_export_pdf',
+                    csrfName: 'etos_csrf_token',
+                    csrfHash: CSRF,
+                    filters: { min_date: sd, max_date: ed }
+                });
             } else {
-                window.open(previewUrl, '_blank');
+                window.open('/dashboard/laporan/export_pdf_rekap_sampah?start_date=' + encodeURIComponent(sd) + '&end_date=' + encodeURIComponent(ed), '_blank');
             }
         };
         return;

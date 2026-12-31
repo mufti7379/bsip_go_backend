@@ -25,6 +25,7 @@ var (
 
 var exportTypeRoles = map[string][]int{
 	"penyetoran":        {domain.RoleSuperAdmin, domain.RoleAdmin, domain.RoleUser, domain.RoleStakeholder},
+	"jenis_sampah":      {domain.RoleSuperAdmin, domain.RoleAdmin, domain.RoleUser, domain.RoleStakeholder},
 	"rekap_bsu":         {domain.RoleSuperAdmin, domain.RoleAdmin, domain.RoleStakeholder},
 	"rekap_bsu_list":    {domain.RoleSuperAdmin, domain.RoleAdmin, domain.RoleStakeholder},
 	"rekap_item_sampah": {domain.RoleSuperAdmin, domain.RoleAdmin, domain.RoleStakeholder},
@@ -33,6 +34,7 @@ var exportTypeRoles = map[string][]int{
 }
 
 var exportNoKecamatanRequired = map[string]bool{
+	"jenis_sampah":    true,
 	"rekap_kecamatan": true,
 	"rekap_bsu_list":  true,
 }
@@ -67,24 +69,37 @@ func (s *PDFExportService) QueueExport(ctx context.Context, reportType string, r
 		return 0, "Forbidden", ErrExportForbidden
 	}
 
-	needsKec := !exportNoKecamatanRequired[reportType]
-	if f.MinDate == "" || f.MaxDate == "" || (needsKec && f.Kecamatan == "") {
-		if needsKec {
-			return 0, "Pilih Kecamatan spesifik (bukan 'Semua Kecamatan') dan rentang tanggal (Dari Tanggal dan Sampai Tanggal) dulu sebelum export PDF.", ErrExportUnprocessable
+	if reportType == "jenis_sampah" {
+		if (f.MinDate != "" && f.MaxDate == "") || (f.MinDate == "" && f.MaxDate != "") {
+			return 0, "Lengkapi kedua rentang tanggal (Dari Tanggal dan Sampai Tanggal) atau kosongkan keduanya.", ErrExportUnprocessable
 		}
-		return 0, "Pilih rentang tanggal (Dari Tanggal dan Sampai Tanggal) dulu sebelum export PDF.", ErrExportUnprocessable
-	}
+		rows, err := s.reports.ListJenisSampahRekap(ctx, f.MinDate, f.MaxDate)
+		if err != nil {
+			return 0, "Gagal menghitung baris laporan.", err
+		}
+		if len(rows) == 0 {
+			return 0, "Tidak ada data yang cocok dengan filter ini.", ErrExportUnprocessable
+		}
+	} else {
+		needsKec := !exportNoKecamatanRequired[reportType]
+		if f.MinDate == "" || f.MaxDate == "" || (needsKec && f.Kecamatan == "") {
+			if needsKec {
+				return 0, "Pilih Kecamatan spesifik (bukan 'Semua Kecamatan') dan rentang tanggal (Dari Tanggal dan Sampai Tanggal) dulu sebelum export PDF.", ErrExportUnprocessable
+			}
+			return 0, "Pilih rentang tanggal (Dari Tanggal dan Sampai Tanggal) dulu sebelum export PDF.", ErrExportUnprocessable
+		}
 
-	rowCount, err := s.reports.CountReportRows(ctx, reportType, f)
-	if err != nil {
-		return 0, "Gagal menghitung baris laporan.", err
-	}
-	if rowCount == 0 {
-		return 0, "Tidak ada data yang cocok dengan filter ini.", ErrExportUnprocessable
-	}
-	if rowCount > MaxPDFExportRows {
-		return 0, fmt.Sprintf("Data terlalu banyak untuk di-export (%s baris, maksimum %s). Persempit rentang tanggal atau tambahkan filter.",
-			repository.FormatIDNumber(float64(rowCount), 0), repository.FormatIDNumber(MaxPDFExportRows, 0)), ErrExportUnprocessable
+		rowCount, err := s.reports.CountReportRows(ctx, reportType, f)
+		if err != nil {
+			return 0, "Gagal menghitung baris laporan.", err
+		}
+		if rowCount == 0 {
+			return 0, "Tidak ada data yang cocok dengan filter ini.", ErrExportUnprocessable
+		}
+		if rowCount > MaxPDFExportRows {
+			return 0, fmt.Sprintf("Data terlalu banyak untuk di-export (%s baris, maksimum %s). Persempit rentang tanggal atau tambahkan filter.",
+				repository.FormatIDNumber(float64(rowCount), 0), repository.FormatIDNumber(MaxPDFExportRows, 0)), ErrExportUnprocessable
+		}
 	}
 
 	canonicalFilters := map[string]string{

@@ -221,6 +221,7 @@ func New(d Dependencies) *gin.Engine {
 
 	if d.WebPDFExport != nil {
 		r.POST("/dashboard/laporan/queue_export_pdf/penyetoran", authAll, d.WebPDFExport.QueueExport("penyetoran"))
+		r.POST("/dashboard/laporan/queue_export_pdf/jenis_sampah", authAll, d.WebPDFExport.QueueExport("jenis_sampah"))
 		r.POST("/dashboard/laporan/queue_export_pdf/rekap_bsu_list", authRekap, d.WebPDFExport.QueueExport("rekap_bsu_list"))
 		r.POST("/dashboard/laporan/queue_export_pdf/rekap_bsu", authRekap, d.WebPDFExport.QueueExport("rekap_bsu"))
 		r.POST("/dashboard/laporan/queue_export_pdf/rekap_item_sampah", authRekap, d.WebPDFExport.QueueExport("rekap_item_sampah"))

@@ -91,13 +91,23 @@ func (w *PDFWorker) ProcessOne(ctx context.Context, job repository.PDFExportJob)
 	_ = json.Unmarshal([]byte(job.Filters), &f)
 	f.Length = -1 // fetch all matching rows (already guarded <= 2000 on enqueue)
 
-	_, _, rows, _, err := w.reports.QueryDataTablePage(ctx, job.ReportType, f, true)
-	if err != nil {
-		w.fail(ctx, job, fmt.Errorf("query report rows: %w", err))
-		return
+	var built *pdf.BuiltReportPDF
+	var err error
+	if job.ReportType == "jenis_sampah" {
+		rows, qErr := w.reports.ListJenisSampahRekap(ctx, f.MinDate, f.MaxDate)
+		if qErr != nil {
+			w.fail(ctx, job, fmt.Errorf("query jenis sampah rows: %w", qErr))
+			return
+		}
+		built, err = pdf.RenderJenisSampahPDF(rows, f.MinDate, f.MaxDate)
+	} else {
+		_, _, rows, _, qErr := w.reports.QueryDataTablePage(ctx, job.ReportType, f, true)
+		if qErr != nil {
+			w.fail(ctx, job, fmt.Errorf("query report rows: %w", qErr))
+			return
+		}
+		built, err = pdf.RenderTabularReportPDF(job.ReportType, f, rows)
 	}
-
-	built, err := pdf.RenderTabularReportPDF(job.ReportType, f, rows)
 	if err != nil {
 		w.fail(ctx, job, fmt.Errorf("render pdf: %w", err))
 		return

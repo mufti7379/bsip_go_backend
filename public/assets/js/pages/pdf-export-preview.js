@@ -108,6 +108,7 @@
                     showModalError('Export PDF masih diproses tapi sudah terlalu lama ditunggu. Coba buka lagi beberapa saat lagi.');
                     return;
                 }
+                $('#pdfWorkerStatusText').text('Memproses PDF melalui worker (Job #' + jobId + ', status: ' + (json.status || 'pending') + ')...');
                 setTimeout(function () { pollStatus(config, jobId, attempt + 1); }, POLL_INTERVAL_MS);
             })
             .fail(function () {
@@ -122,7 +123,7 @@
         let $footer = $('#pdfExportModalFooter');
         let modal   = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalPdfExportPreview'));
 
-        $body.html('<div class="text-center py-4"><div class="spinner-border text-danger" role="status"></div><p class="mt-2 mb-0 text-muted">Membuat PDF, mohon tunggu...</p></div>');
+        $body.html('<div class="text-center py-4"><div class="spinner-border text-danger" role="status"></div><p id="pdfWorkerStatusText" class="mt-2 mb-0 text-muted">Mengantrekan PDF ke worker, mohon tunggu...</p></div>');
         $footer.html('<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>');
         modal.show();
 
@@ -135,6 +136,7 @@
                     showModalError(json.error || 'Gagal membuat job export.');
                     return;
                 }
+                $('#pdfWorkerStatusText').text('Memproses PDF melalui worker (Job #' + json.job_id + ')...');
                 pollStatus(config, json.job_id, 0);
             })
             .fail(function (xhr) {
@@ -142,6 +144,8 @@
                 showModalError(msg);
             });
     }
+
+    window.pdfQueueAndPreview = generatePdf;
 
     // Tombol PERTAMA: cuma hitung baris (ringan) dan render tombol kedua.
     // config: { dataUrl, queueUrl, statusUrl, downloadUrl, csrfName, csrfHash,
