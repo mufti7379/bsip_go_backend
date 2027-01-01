@@ -127,10 +127,16 @@
         $footer.html('<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>');
         modal.show();
 
+        let liveCsrf = (typeof window.getCsrfToken === 'function' && window.getCsrfToken()) || config.csrfHash;
         let postData = $.extend({}, config.filters);
-        postData[config.csrfName] = config.csrfHash;
+        postData[config.csrfName] = liveCsrf;
 
-        $.post(config.queueUrl, postData)
+        $.ajax({
+            url: config.queueUrl,
+            type: 'POST',
+            data: postData,
+            headers: liveCsrf ? { 'X-CSRF-TOKEN': liveCsrf } : {}
+        })
             .done(function (json) {
                 if (!json.job_id) {
                     showModalError(json.error || 'Gagal membuat job export.');

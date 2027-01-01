@@ -3,15 +3,26 @@ package tests
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"bsip-backend/internal/cache"
+	"bsip-backend/internal/config"
 	"bsip-backend/internal/domain"
 	"bsip-backend/internal/excel"
+	webHandler "bsip-backend/internal/handler/web"
+	"bsip-backend/internal/middleware"
 	"bsip-backend/internal/repository"
+	"bsip-backend/internal/router"
 	"bsip-backend/internal/service"
+	"bsip-backend/internal/session"
+	"bsip-backend/internal/webtpl"
 
+	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -264,5 +275,170 @@ func TestPenyetoranCorrectionAndExcelPreviewConfirm(t *testing.T) {
 	}
 	if prevCont.Events[0].TotalBerat != 18.0 || prevCont.Events[0].TotalTabungan != 41500 {
 		t.Fatalf("expected TotalBerat 18.0 & TotalTabungan 41500, got %+v", prevCont.Events[0])
+	}
+}
+
+func TestTotalPenyetoranExcelUploadCSRFResilience(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cacheStore := cache.NewMemoryStore()
+	sessMgr := session.NewManager(cacheStore, false)
+	tpl, err := webtpl.NewRenderer()
+	if err != nil {
+		t.Fatalf("webtpl init: %v", err)
+	}
+
+	sessRepo := newMemLoginSessRepo()
+	uid, _ := sessRepo.Register(context.Background(), 1, "Chrome", "127.0.0.1")
+
+	master := &masterRepoForImport{
+		memMasterRepo: newMemMasterRepo(),
+		bsuDetails:    []domain.BSUDetail{{BSU: domain.BSU{ID: 10, NamaBSU: "BSU Patriot"}, NamaKecamatan: "Bekasi Barat", NamaKelurahan: "Jaka Sampurna"}},
+	}
+	master.lapaks = []domain.Lapak{{ID: 5, NamaLapak: "Lapak Barat", TipeLapak: "BSIP", Domisili: "Bekasi Barat"}}
+	lapRepo := &memLaporanRepo{
+		produks: []domain.Produk{{ID: 1, NamaSampah: "Botol Bersih", JenisSampah: "Anorganik", TipeSampah: "Plastik"}},
+	}
+	hargaRepo := newMemHargaRepo()
+	hargaRepo.prices[10] = map[string]int{"Botol Bersih": 3000}
+	inserter := &memImportInserter{}
+	rbacRepo := &memRBACRepo{subMenuCount: 1}
+	impSvc := service.NewImportService(master, lapRepo, hargaRepo, newMemUserRepo(), rbacRepo, inserter, cacheStore)
+
+	engine := router.New(router.Dependencies{
+		Cfg:           &config.Config{CookieSec: false},
+		SessMgr:       sessMgr,
+		LoginSessions: sessRepo,
+		RBACRepo:      rbacRepo,
+		WebRenderer:   tpl,
+		WebReports:    webHandler.NewReportHandler(&stubReportRepo{}),
+		WebImport:     webHandler.NewImportHandler(impSvc, master, lapRepo, rbacRepo, sessMgr),
+	})
+
+	// Seed admin session cookie
+	wInit := httptest.NewRecorder()
+	cInit, _ := gin.CreateTestContext(wInit)
+	cInit.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	_, _ = sessMgr.Save(cInit, "", &domain.WebSessionData{
+		UserID: 1, Email: "sa@bsip.id", NamaLengkap: "Super Admin", RoleID: domain.RoleSuperAdmin, DeviceUID: uid,
+	})
+	sessCookies := wInit.Result().Cookies()
+
+	// Build a valid .xlsx payload
+	xlsxBytes, err := excel.BuildTemplatePenyetoran(excel.PenyetoranTemplateData{
+		KecamatanList:  []string{"Bekasi Barat"},
+		KelurahanByKec: map[string][]string{"Bekasi Barat": {"Jaka Sampurna"}},
+		LapakList:      master.lapaks,
+		BSUList:        master.bsuDetails,
+		ProdukList:     lapRepo.produks,
+	})
+	if err != nil {
+		t.Fatalf("build xlsx: %v", err)
+	}
+
+	buildMultipart := func(csrfField string) (*bytes.Buffer, string) {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		if csrfField != "" {
+			_ = mw.WriteField(middleware.CSRFFormField, csrfField)
+		}
+		fw, err := mw.CreateFormFile("file_excel", "penyetoran.xlsx")
+		if err != nil {
+			t.Fatalf("create form file: %v", err)
+		}
+		_, _ = fw.Write(xlsxBytes)
+		_ = mw.Close()
+		return &buf, mw.FormDataContentType()
+	}
+
+	// 1. Short/corrupted existing etos_csrf_cookie on GET /dashboard/laporan/totalpenyetoran:
+	//    middleware must mint a fresh >=32 char cookie AND renderer must embed that NEW token in HTML.
+	getReq := httptest.NewRequest(http.MethodGet, "/dashboard/laporan/totalpenyetoran", nil)
+	getReq.Header.Set("Accept", "text/html")
+	for _, ck := range sessCookies {
+		getReq.AddCookie(ck)
+	}
+	getReq.AddCookie(&http.Cookie{Name: middleware.CSRFCookieName, Value: "short"})
+	getW := httptest.NewRecorder()
+	engine.ServeHTTP(getW, getReq)
+	if getW.Code != http.StatusOK {
+		t.Fatalf("GET totalpenyetoran failed: %d", getW.Code)
+	}
+	var freshCSRF *http.Cookie
+	for _, ck := range getW.Result().Cookies() {
+		if ck.Name == middleware.CSRFCookieName {
+			freshCSRF = ck
+		}
+	}
+	if freshCSRF == nil || len(freshCSRF.Value) < 32 {
+		t.Fatalf("expected fresh >=32 char CSRF cookie, got %+v", freshCSRF)
+	}
+	expectedMeta := `<meta name="csrf-token" content="` + freshCSRF.Value + `">`
+	if !strings.Contains(getW.Body.String(), expectedMeta) {
+		t.Fatalf("HTML meta csrf-token did not match freshly minted cookie %q", freshCSRF.Value)
+	}
+
+	// 2. Expired/missing CSRF cookie on POST /manage/import/preview/penyetoran:
+	//    must return 403 JSON with csrf_hash matching Set-Cookie so client can sync & retry.
+	buf1, ct1 := buildMultipart("stale-token-0123456789abcdef01234567")
+	expReq := httptest.NewRequest(http.MethodPost, "/manage/import/preview/penyetoran", buf1)
+	expReq.Header.Set("Content-Type", ct1)
+	expReq.Header.Set("X-Requested-With", "XMLHttpRequest")
+	expReq.Header.Set(middleware.CSRFHeaderName, "stale-token-0123456789abcdef01234567")
+	for _, ck := range sessCookies {
+		expReq.AddCookie(ck)
+	}
+	expW := httptest.NewRecorder()
+	engine.ServeHTTP(expW, expReq)
+	if expW.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on missing CSRF cookie, got %d: %s", expW.Code, expW.Body.String())
+	}
+	var errResp struct {
+		Status   string `json:"status"`
+		Message  string `json:"message"`
+		CSRFHash string `json:"csrf_hash"`
+	}
+	if err := json.Unmarshal(expW.Body.Bytes(), &errResp); err != nil || errResp.CSRFHash == "" {
+		t.Fatalf("expected JSON with csrf_hash on 403, got: %s", expW.Body.String())
+	}
+	var retriedCookie *http.Cookie
+	for _, ck := range expW.Result().Cookies() {
+		if ck.Name == middleware.CSRFCookieName {
+			retriedCookie = ck
+		}
+	}
+	if retriedCookie == nil || retriedCookie.Value != errResp.CSRFHash {
+		t.Fatalf("expected 403 Set-Cookie (%+v) to match csrf_hash (%q)", retriedCookie, errResp.CSRFHash)
+	}
+
+	// 3. Retry POST /manage/import/preview/penyetoran with synced cookie + duplicate legacy cookie
+	//    and stale header but valid multipart form field -> must succeed!
+	buf2, ct2 := buildMultipart(retriedCookie.Value)
+	prevReq := httptest.NewRequest(http.MethodPost, "/manage/import/preview/penyetoran", buf2)
+	prevReq.Header.Set("Content-Type", ct2)
+	prevReq.Header.Set("X-Requested-With", "XMLHttpRequest")
+	prevReq.Header.Set(middleware.CSRFHeaderName, "old-header-value-not-matching-cookie")
+	for _, ck := range sessCookies {
+		prevReq.AddCookie(ck)
+	}
+	prevReq.AddCookie(&http.Cookie{Name: middleware.CSRFCookieName, Value: "legacy00000000000000000000000000"})
+	prevReq.AddCookie(retriedCookie)
+	prevW := httptest.NewRecorder()
+	engine.ServeHTTP(prevW, prevReq)
+	if prevW.Code != http.StatusOK || !strings.Contains(prevW.Body.String(), `"status":"ok"`) {
+		t.Fatalf("expected preview upload 200 ok, got %d: %s", prevW.Code, prevW.Body.String())
+	}
+
+	// 4. Confirm POST /manage/import/confirm/penyetoran using X-CSRF-TOKEN header -> must insert!
+	confReq := httptest.NewRequest(http.MethodPost, "/manage/import/confirm/penyetoran", nil)
+	confReq.Header.Set("X-Requested-With", "XMLHttpRequest")
+	confReq.Header.Set(middleware.CSRFHeaderName, retriedCookie.Value)
+	for _, ck := range sessCookies {
+		confReq.AddCookie(ck)
+	}
+	confReq.AddCookie(retriedCookie)
+	confW := httptest.NewRecorder()
+	engine.ServeHTTP(confW, confReq)
+	if confW.Code != http.StatusOK || !strings.Contains(confW.Body.String(), `"status":"success"`) || len(inserter.inserted) != 1 {
+		t.Fatalf("expected confirm 200 success & 1 inserted event, got %d body=%s inserted=%d", confW.Code, confW.Body.String(), len(inserter.inserted))
 	}
 }

@@ -170,7 +170,34 @@
     const DATA = {{.payload_json}};
     const ROLE_ID = Number({{if .role_id}}{{.role_id}}{{else}}0{{end}});
     const WILAYAH = {{toJSON .wilayah_options}} || [];
-    const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    function getCSRF() {
+        if (typeof window.getCsrfToken === 'function') {
+            var live = window.getCsrfToken();
+            if (live) return live;
+        }
+        return document.querySelector('meta[name="csrf-token"]')?.content || "";
+    }
+    async function postWithCSRF(url, buildBody) {
+        for (var attempt = 0; attempt < 2; attempt++) {
+            var tok = getCSRF();
+            var body = typeof buildBody === 'function' ? buildBody(tok) : buildBody;
+            if (body instanceof FormData && tok) {
+                body.set('etos_csrf_token', tok);
+            }
+            var res = await fetch(url, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': tok },
+                body: body
+            });
+            var data = await res.json();
+            if (res.status === 403 && attempt === 0 && data && data.csrf_hash) {
+                if (typeof window.syncCsrfToken === 'function') window.syncCsrfToken(data.csrf_hash);
+                continue;
+            }
+            return data;
+        }
+    }
     const root = document.getElementById("workspace-content");
     const summaryRow = document.getElementById("summary-cards-row");
     const isSuperAdmin = Boolean(DATA.is_superadmin) || ROLE_ID === 1;
@@ -763,22 +790,20 @@
                     berat: tr.querySelector('.det-berat')?.value || '0',
                     harga_saat_ini: tr.querySelector('.det-harga')?.value || '0'
                 });
-                fetch('/dashboard/laporan/update_detail_penyetoran/' + detId, {
-                    method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }, body: body
-                }).then(r => r.json()).then(j => {
-                    if (window.showToast) window.showToast(j.status === 'success' ? 'success' : 'error', j.message || 'Selesai');
-                    if (j.status === 'success') { loadDetailPenyetoran(currentDetailPenId); dt.ajax.reload(null, false); }
-                });
+                postWithCSRF('/dashboard/laporan/update_detail_penyetoran/' + detId, function () { return body; })
+                    .then(j => {
+                        if (window.showToast) window.showToast(j.status === 'success' ? 'success' : 'error', j.message || 'Selesai');
+                        if (j.status === 'success') { loadDetailPenyetoran(currentDetailPenId); dt.ajax.reload(null, false); }
+                    });
             });
 
             $(document).off('click', '.btn-del-det').on('click', '.btn-del-det', function () {
                 if (!confirm('Hapus item sampah ini dari penyetoran?')) return;
-                fetch('/dashboard/laporan/delete_detail_penyetoran/' + this.dataset.detId, {
-                    method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }
-                }).then(r => r.json()).then(j => {
-                    if (window.showToast) window.showToast(j.status === 'success' ? 'success' : 'error', j.message || 'Selesai');
-                    if (j.status === 'success') { loadDetailPenyetoran(currentDetailPenId); dt.ajax.reload(null, false); }
-                });
+                postWithCSRF('/dashboard/laporan/delete_detail_penyetoran/' + this.dataset.detId)
+                    .then(j => {
+                        if (window.showToast) window.showToast(j.status === 'success' ? 'success' : 'error', j.message || 'Selesai');
+                        if (j.status === 'success') { loadDetailPenyetoran(currentDetailPenId); dt.ajax.reload(null, false); }
+                    });
             });
 
             var btnPrintDet = document.getElementById('btn-print-detail-penyetoran');
@@ -818,19 +843,18 @@
                         tgl_penimbangan: document.getElementById('edit-pen-tgl').value || '',
                         lapak_setor: document.getElementById('edit-pen-lapak').value || ''
                     });
-                    fetch('/dashboard/laporan/update_penyetoran/' + id, {
-                        method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }, body: body
-                    }).then(r => r.json()).then(j => {
-                        if (j.status === 'success') {
-                            bootstrap.Modal.getOrCreateInstance(document.getElementById('modalEditPenyetoran')).hide();
-                            if (window.showToast) window.showToast('success', j.message || 'Data berhasil diperbarui.');
-                            dt.ajax.reload(null, false);
-                        } else {
-                            var al = document.getElementById('edit-pen-alert');
-                            al.className = 'alert alert-danger mb-0';
-                            al.textContent = j.message || 'Gagal memperbarui data.';
-                        }
-                    });
+                    postWithCSRF('/dashboard/laporan/update_penyetoran/' + id, function () { return body; })
+                        .then(j => {
+                            if (j.status === 'success') {
+                                bootstrap.Modal.getOrCreateInstance(document.getElementById('modalEditPenyetoran')).hide();
+                                if (window.showToast) window.showToast('success', j.message || 'Data berhasil diperbarui.');
+                                dt.ajax.reload(null, false);
+                            } else {
+                                var al = document.getElementById('edit-pen-alert');
+                                al.className = 'alert alert-danger mb-0';
+                                al.textContent = j.message || 'Gagal memperbarui data.';
+                            }
+                        });
                 };
             }
 
@@ -839,15 +863,19 @@
             if (formImp) {
                 formImp.onsubmit = function (e) {
                     e.preventDefault();
-                    var fd = new FormData(formImp);
                     var bodyEl = document.getElementById('preview-penyetoran-body');
+                    var btnCf = document.getElementById('btn-konfirmasi-import');
+                    if (btnCf) btnCf.disabled = true;
                     bodyEl.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary"></div><p class="mt-2 mb-0 text-muted">Memvalidasi file Excel...</p></div>';
                     bootstrap.Modal.getOrCreateInstance(document.getElementById('modalImportPenyetoran')).hide();
                     bootstrap.Modal.getOrCreateInstance(document.getElementById('modalPreviewPenyetoran')).show();
-                    fetch('/manage/import/preview/penyetoran', {
-                        method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }, body: fd
-                    }).then(r => r.json()).then(res => {
+                    postWithCSRF('/manage/import/preview/penyetoran', function (tok) {
+                        var fd = new FormData(formImp);
+                        if (tok) fd.set('etos_csrf_token', tok);
+                        return fd;
+                    }).then(res => {
                         if (res.status !== 'ok') {
+                            if (btnCf) btnCf.disabled = true;
                             bodyEl.innerHTML = '<div class="alert alert-danger mb-0">' + esc(res.message || 'Gagal memproses file Excel.') + '</div>';
                             return;
                         }
@@ -860,19 +888,19 @@
                             var subRows = items.map(it => `<tr><td>${esc(it.nama_produk || '-')}</td><td class="text-end">${fmtNum(it.berat, 2)} Kg</td><td class="text-end">Rp ${fmtNum(it.harga_saat_ini, 0)}</td><td class="text-end fw-semibold">Rp ${fmtNum(it.subtotal_harga, 0)}</td></tr>`).join('');
                             return `<tr><td class="text-center">${i+1}</td><td>${esc(ev.tgl || ev.tgl_penimbangan || '-')}</td><td>${esc(ev.nama_bsu)}</td><td>${esc(ev.nama_lapak || '-')}</td><td class="text-center"><span class="badge bg-info text-dark">${items.length} item</span></td><td class="text-end fw-semibold">${fmtNum(ev.total_berat, 2)} Kg</td><td class="text-end fw-semibold text-success">Rp ${fmtNum(ev.total_tabungan, 0)}</td></tr><tr><td colspan="7" class="p-2 bg-light"><table class="table table-xs table-sm table-borderless mb-0 small"><thead class="text-muted"><tr><th>Produk / Barang</th><th class="text-end">Berat</th><th class="text-end">Harga/Kg</th><th class="text-end">Subtotal</th></tr></thead><tbody>${subRows}</tbody></table></td></tr>`;
                         }).join('')}</tbody></table></div>` : '<div class="alert alert-info mb-0">Tidak ada event valid yang siap diimport.</div>';
-                        var btnCf = document.getElementById('btn-konfirmasi-import');
                         if (btnCf) btnCf.disabled = evs.length === 0;
                         bodyEl.innerHTML = `<div class="alert alert-success py-2 mb-2">Siap mengimport <strong>${evs.length}</strong> event penyetoran (<strong>${totalItems}</strong> barang/item).</div>${errHtml}${tblHtml}`;
-                    }).catch(() => { bodyEl.innerHTML = '<div class="alert alert-danger mb-0">Gagal menghubungi server preview import.</div>'; });
+                    }).catch(() => {
+                        if (btnCf) btnCf.disabled = true;
+                        bodyEl.innerHTML = '<div class="alert alert-danger mb-0">Gagal menghubungi server preview import.</div>';
+                    });
                 };
             }
             var btnConfirmImp = document.getElementById('btn-konfirmasi-import');
             if (btnConfirmImp) {
                 btnConfirmImp.onclick = function () {
                     btnConfirmImp.disabled = true;
-                    fetch('/manage/import/confirm/penyetoran', {
-                        method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }
-                    }).then(r => r.json()).then(res => {
+                    postWithCSRF('/manage/import/confirm/penyetoran').then(res => {
                         btnConfirmImp.disabled = false;
                         bootstrap.Modal.getOrCreateInstance(document.getElementById('modalPreviewPenyetoran')).hide();
                         if (window.showToast) window.showToast(res.status === 'success' ? 'success' : 'error', res.message || 'Selesai');
@@ -884,9 +912,7 @@
             $(document).off('click', '.btn-del-penyetoran').on('click', '.btn-del-penyetoran', function () {
                 var id = this.dataset.id;
                 if (!confirm('Hapus permanen data penyetoran #' + id + '?\nSemua item detail ikut terhapus.')) return;
-                fetch('/dashboard/laporan/delete_penyetoran/' + id, {
-                    method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF }
-                }).then(r => r.json()).then(j => {
+                postWithCSRF('/dashboard/laporan/delete_penyetoran/' + id).then(j => {
                     if (window.showToast) window.showToast(j.status === 'success' ? 'success' : 'error', j.message || 'Selesai');
                     dt.ajax.reload(null, false);
                 });
@@ -901,7 +927,7 @@
                     statusUrl: '/dashboard/laporan/export_pdf_status',
                     downloadUrl: '/dashboard/laporan/download_export_pdf',
                     csrfName: 'etos_csrf_token',
-                    csrfHash: CSRF,
+                    csrfHash: getCSRF(),
                     summaryContainer: '#pdf-export-summary',
                     requireKecamatan: spec.requireKecamatan !== false,
                     filters: {
@@ -1028,7 +1054,7 @@
                     statusUrl: '/dashboard/laporan/export_pdf_status',
                     downloadUrl: '/dashboard/laporan/download_export_pdf',
                     csrfName: 'etos_csrf_token',
-                    csrfHash: CSRF,
+                    csrfHash: getCSRF(),
                     filters: { min_date: sd, max_date: ed }
                 });
             } else {
@@ -1043,7 +1069,7 @@
         const u = DATA.user || {};
         root.innerHTML = `
             <form method="POST" action="/profile" enctype="multipart/form-data" class="row g-3">
-                <input type="hidden" name="etos_csrf_token" value="${esc(CSRF)}">
+                <input type="hidden" name="etos_csrf_token" value="${esc(getCSRF())}">
                 <div class="col-md-6"><label class="form-label">Nama Lengkap</label><input name="nama_lengkap" class="form-control" value="${esc(u.nama_lengkap)}" required></div>
                 <div class="col-md-6"><label class="form-label">Jabatan</label><input name="jabatan" class="form-control" value="${esc(u.jabatan)}"></div>
                 <div class="col-md-6"><label class="form-label">Foto Profil (maks 2MB)</label><input type="file" name="foto" class="form-control" accept="image/*"></div>
@@ -1068,8 +1094,7 @@
         root.innerHTML = html + '</tbody></table></div>';
         root.querySelectorAll('.revoke-dev').forEach(btn => {
             btn.onclick = async () => {
-                const res = await fetch('/profile/devices/revoke/' + btn.dataset.id, { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': CSRF } });
-                const j = await res.json();
+                const j = await postWithCSRF('/profile/devices/revoke/' + btn.dataset.id);
                 if (window.showToast) window.showToast(j.success ? 'success' : 'error', j.message);
                 if (j.success) location.reload();
             };
@@ -1143,7 +1168,7 @@
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                 <a class="btn btn-outline-success btn-sm" href="${m.tpl}"><i class="ri-file-excel-2-line me-1"></i>Unduh Template Excel</a>
                 <form method="POST" action="${m.imp}" enctype="multipart/form-data" class="d-flex gap-2 align-items-center">
-                    <input type="hidden" name="etos_csrf_token" value="${esc(CSRF)}">
+                    <input type="hidden" name="etos_csrf_token" value="${esc(getCSRF())}">
                     <input type="file" name="file_excel" class="form-control form-control-sm" accept=".xlsx,.xls,.csv" required>
                     <button type="submit" class="btn btn-primary btn-sm text-nowrap"><i class="ri-upload-2-line me-1"></i>Import Excel</button>
                 </form>

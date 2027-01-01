@@ -291,6 +291,28 @@
         updatePlaceholder();
     }
 
+    window.getCsrfToken = function () {
+        var m = document.cookie.match(/(?:^|;\s*)etos_csrf_cookie=([^;]+)/);
+        if (m && m[1]) {
+            try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+        }
+        var meta = document.querySelector('meta[name="csrf-token"]');
+        return (meta && meta.getAttribute('content')) ? meta.getAttribute('content') : '';
+    };
+    window.syncCsrfToken = function (tok) {
+        if (!tok) return;
+        var meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta) meta.setAttribute('content', tok);
+        document.querySelectorAll('input[name="etos_csrf_token"]').forEach(function (el) { el.value = tok; });
+    };
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (!form || !form.querySelector) return;
+        var inp = form.querySelector('input[name="etos_csrf_token"]');
+        var live = window.getCsrfToken();
+        if (inp && live) inp.value = live;
+    }, true);
+
     $(document).ready(function () {
         const Toast = Swal.mixin({
             toast: true,
@@ -302,17 +324,18 @@
         window.showToast = function (icon, message) { Toast.fire({ icon: icon, title: message }); };
 
         let csrfName = '{{.csrf_field_name}}';
-        let csrfHash = '{{.csrf_token}}';
+        let csrfHash = window.getCsrfToken() || '{{.csrf_token}}';
         $(document).off('change', '.menu-access, .submenu-access').on('change', '.menu-access, .submenu-access', function (e) {
             e.stopImmediatePropagation();
             const $this = $(this);
+            csrfHash = window.getCsrfToken() || csrfHash;
             const data = { roleId: $this.data('role'), menuId: $this.data('menu'), submenuId: $this.data('submenu'), [csrfName]: csrfHash };
             const targetUrl = data.submenuId ? '/system/role/change-submenu-access' : '/system/role/change-access';
             $.ajax({
                 url: targetUrl, type: 'POST', data: data, dataType: 'JSON',
                 headers: { 'X-CSRF-TOKEN': csrfHash },
                 success: function (res) {
-                    if (res.csrf_hash) csrfHash = res.csrf_hash;
+                    if (res.csrf_hash) { csrfHash = res.csrf_hash; window.syncCsrfToken(csrfHash); }
                     showToast((res.status === 'success' || res.status === true) ? 'success' : 'error', res.message || 'Akses diperbarui');
                 },
                 error: function () { showToast('error', 'Terjadi kesalahan sistem server.'); }

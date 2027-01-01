@@ -337,10 +337,10 @@ func Respond(c *gin.Context, status int, payload gin.H) {
 		data[k] = v
 	}
 
-	if csrfCookie, err := c.Cookie(middleware.CSRFCookieName); err == nil {
-		data["csrf_token"] = csrfCookie
-	} else if tok, ok := c.Get(middleware.CSRFTokCtxKey); ok {
+	if tok, ok := c.Get(middleware.CSRFTokCtxKey); ok && tok != "" {
 		data["csrf_token"] = tok
+	} else if csrfCookie, err := c.Cookie(middleware.CSRFCookieName); err == nil {
+		data["csrf_token"] = csrfCookie
 	} else {
 		data["csrf_token"] = ""
 	}
