@@ -128,13 +128,6 @@ func (s *ImportService) ParseAndGroupPenyetoran(ctx context.Context, filename st
 			continue
 		}
 
-		kecL := strings.ToLower(strings.TrimSpace(lapak.Domisili))
-		kecB := strings.ToLower(strings.TrimSpace(bsu.NamaKecamatan))
-		if kecL != "" && kecB != "" && kecL != kecB {
-			gagal = append(gagal, fmt.Sprintf("%s: Lapak '%s' tidak satu kecamatan dengan BSU '%s'.", baris, lapak.NamaLapak, bsu.NamaBSU))
-			continue
-		}
-
 		tgl, okDate := excel.ParseExcelDate(tglRaw)
 		if !okDate {
 			gagal = append(gagal, fmt.Sprintf("%s: Format tanggal tidak valid. Gunakan YYYY-MM-DD.", baris))

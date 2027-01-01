@@ -292,10 +292,17 @@ func BuildTemplatePenyetoran(d PenyetoranTemplateData) ([]byte, error) {
 	_ = f.SetCellStyle("REF_LAPAK", "A1", "D1", lapHead)
 	_ = f.SetColWidth("REF_LAPAK", "A", "D", 22)
 	lapakByKec := make(map[string][]string)
+	allLapakNames := make([]string, 0, len(d.LapakList))
+	allLapakSeen := make(map[string]bool, len(d.LapakList))
 	for i, l := range d.LapakList {
 		_ = f.SetSheetRow("REF_LAPAK", fmt.Sprintf("A%d", i+2), &[]any{l.NamaLapak, l.ID, l.TipeLapak, l.Domisili})
-		if l.Domisili != "" {
-			lapakByKec[l.Domisili] = append(lapakByKec[l.Domisili], l.NamaLapak)
+		name := strings.TrimSpace(l.NamaLapak)
+		if name != "" && !allLapakSeen[name] {
+			allLapakSeen[name] = true
+			allLapakNames = append(allLapakNames, name)
+		}
+		if l.Domisili != "" && name != "" {
+			lapakByKec[l.Domisili] = append(lapakByKec[l.Domisili], name)
 		}
 	}
 
@@ -341,21 +348,35 @@ func BuildTemplatePenyetoran(d PenyetoranTemplateData) ([]byte, error) {
 		}
 	}
 
-	// Sheet 5: REF_LAPAK_KEC
+	// Sheet 5: REF_LAPAK_KEC (semua nama lapak tersedia di semua kecamatan; lapak domisili kecamatan tsb ditaruh di urutan teratas)
 	_, _ = f.NewSheet("REF_LAPAK_KEC")
 	for ci, kec := range d.KecamatanList {
 		col, _ := excelize.ColumnNumberToName(ci + 1)
 		_ = f.SetCellValue("REF_LAPAK_KEC", col+"1", kec)
 		_ = f.SetCellStyle("REF_LAPAK_KEC", col+"1", col+"1", lapHead)
 		_ = f.SetColWidth("REF_LAPAK_KEC", col, col, 22)
-		list := lapakByKec[kec]
-		for ri, name := range list {
+
+		ordered := make([]string, 0, len(allLapakNames))
+		added := make(map[string]bool, len(allLapakNames))
+		for _, name := range lapakByKec[kec] {
+			if !added[name] {
+				added[name] = true
+				ordered = append(ordered, name)
+			}
+		}
+		for _, name := range allLapakNames {
+			if !added[name] {
+				added[name] = true
+				ordered = append(ordered, name)
+			}
+		}
+		for ri, name := range ordered {
 			_ = f.SetCellValue("REF_LAPAK_KEC", fmt.Sprintf("%s%d", col, ri+2), name)
 		}
-		if len(list) > 0 {
+		if len(ordered) > 0 {
 			_ = f.SetDefinedName(&excelize.DefinedName{
 				Name:     "LAPAK_" + sanitizeRangeName(kec),
-				RefersTo: fmt.Sprintf("REF_LAPAK_KEC!$%s$2:$%s$%d", col, col, len(list)+1),
+				RefersTo: fmt.Sprintf("REF_LAPAK_KEC!$%s$2:$%s$%d", col, col, len(ordered)+1),
 			})
 		}
 	}
@@ -445,7 +466,7 @@ func BuildTemplatePenyetoran(d PenyetoranTemplateData) ([]byte, error) {
 		})
 	}
 
-	// Fixed-list dropdowns: Kecamatan (A2:A200) & Jenis Sampah (I2:I200) using worksheet range refs
+	// Fixed-list dropdowns: Kecamatan (A2:A200), Nama Lapak semua kecamatan (B2:B200) & Jenis Sampah (I2:I200)
 	if len(d.KecamatanList) > 0 {
 		lastKecCol, _ := excelize.ColumnNumberToName(len(d.KecamatanList))
 		dvKec := excelize.NewDataValidation(true)
@@ -453,6 +474,13 @@ func BuildTemplatePenyetoran(d PenyetoranTemplateData) ([]byte, error) {
 		dvKec.SetSqrefDropList(fmt.Sprintf("REF_KEL_KEC!$A$1:$%s$1", lastKecCol))
 		dvKec.SetError(excelize.DataValidationErrorStyleStop, "Kecamatan tidak valid", "Pilih kecamatan dari daftar yang tersedia.")
 		_ = f.AddDataValidation("Data Setoran", dvKec)
+	}
+	if len(d.LapakList) > 0 {
+		dvLapakAll := excelize.NewDataValidation(true)
+		dvLapakAll.Sqref = "B2:B200"
+		dvLapakAll.SetSqrefDropList(fmt.Sprintf("REF_LAPAK!$A$2:$A$%d", len(d.LapakList)+1))
+		dvLapakAll.SetError(excelize.DataValidationErrorStyleInformation, "", "")
+		_ = f.AddDataValidation("Data Setoran", dvLapakAll)
 	}
 	if len(jenisList) > 0 {
 		lastJenisCol, _ := excelize.ColumnNumberToName(len(jenisList))
@@ -463,17 +491,11 @@ func BuildTemplatePenyetoran(d PenyetoranTemplateData) ([]byte, error) {
 		_ = f.AddDataValidation("Data Setoran", dvJenis)
 	}
 
-	// VLOOKUP auto-ID formulas (C, F, L) + 5 cascading dependent INDIRECT dropdowns (B, D, E, J, K) on rows 2..200
+	// VLOOKUP auto-ID formulas (C, F, L) + 4 cascading dependent INDIRECT dropdowns (D, E, J, K) on rows 2..200
 	for row := 2; row <= 200; row++ {
 		_ = f.SetCellFormula("Data Setoran", fmt.Sprintf("C%d", row), fmt.Sprintf(`IFERROR(VLOOKUP(B%d,REF_LAPAK!$A:$B,2,FALSE),"")`, row))
 		_ = f.SetCellFormula("Data Setoran", fmt.Sprintf("F%d", row), fmt.Sprintf(`IFERROR(VLOOKUP(E%d,REF_BSU!$A:$B,2,FALSE),"")`, row))
 		_ = f.SetCellFormula("Data Setoran", fmt.Sprintf("L%d", row), fmt.Sprintf(`IFERROR(VLOOKUP(K%d,REF_PRODUK!$A:$B,2,FALSE),"")`, row))
-
-		dvLapak := excelize.NewDataValidation(true)
-		dvLapak.Sqref = fmt.Sprintf("B%d", row)
-		dvLapak.SetSqrefDropList(fmt.Sprintf(`INDIRECT(CONCATENATE("LAPAK_",SUBSTITUTE(A%d," ","_")))`, row))
-		dvLapak.SetError(excelize.DataValidationErrorStyleInformation, "", "")
-		_ = f.AddDataValidation("Data Setoran", dvLapak)
 
 		dvKel := excelize.NewDataValidation(true)
 		dvKel.Sqref = fmt.Sprintf("D%d", row)
@@ -500,7 +522,7 @@ func BuildTemplatePenyetoran(d PenyetoranTemplateData) ([]byte, error) {
 		_ = f.AddDataValidation("Data Setoran", dvProd)
 	}
 
-	// 2 baris contoh dari kombinasi nyata (Kecamatan + Kelurahan yang punya Lapak & BSU)
+	// 2 baris contoh dari kombinasi nyata (prioritaskan Lapak satu kecamatan, fallback ke lapak pertama jika tidak ada)
 	var exKec, exKel, exLapak, exBsu string
 	for _, key := range bsuWilKeys {
 		parts := strings.SplitN(key, "||", 2)
@@ -511,6 +533,13 @@ func BuildTemplatePenyetoran(d PenyetoranTemplateData) ([]byte, error) {
 			exBsu = bsuByKecKel[key][0]
 			break
 		}
+	}
+	if exKec == "" && len(bsuWilKeys) > 0 && len(allLapakNames) > 0 {
+		parts := strings.SplitN(bsuWilKeys[0], "||", 2)
+		exKec = parts[0]
+		exKel = parts[1]
+		exLapak = allLapakNames[0]
+		exBsu = bsuByKecKel[bsuWilKeys[0]][0]
 	}
 	var exJenis1, exTipe1, exProd1, exJenis2, exTipe2, exProd2 string
 	if len(jtKeys) > 0 {
@@ -547,12 +576,12 @@ func BuildTemplatePenyetoran(d PenyetoranTemplateData) ([]byte, error) {
 	_ = f.SetCellValue("Data Setoran", "M3", 12.0)
 	_ = f.SetCellValue("Data Setoran", "N3", 3000)
 
-	// Catatan petunjuk kuning (baris 5, sama persis CI4)
-	note := "*** Urutan isi per baris: 1) Kecamatan, 2) Nama Lapak (otomatis kefilter dari Kecamatan), " +
+	// Catatan petunjuk kuning (baris 5)
+	note := "*** Urutan isi per baris: 1) Kecamatan, 2) Nama Lapak (semua lapak tersedia untuk seluruh kecamatan), " +
 		"3) Kelurahan (otomatis kefilter dari Kecamatan), 4) Nama BSU (otomatis kefilter dari Kecamatan+Kelurahan), " +
 		"5) Jenis Sampah, 6) Tipe Sampah (otomatis kefilter dari Jenis), 7) Nama Produk (otomatis kefilter dari Jenis+Tipe). " +
 		"Kolom ID abu-abu terisi OTOMATIS, jangan diisi manual. Tiap baris = 1 jenis sampah. " +
-		"Kecamatan+Lapak+BSU+Tanggal SAMA = 1 event setoran (digabung otomatis). " +
+		"Lapak+BSU+Tanggal SAMA = 1 event setoran (digabung otomatis). " +
 		"Isi Nasabah Setor hanya di baris pertama per event. Harga/Kg boleh kosong (otomatis dari tarif BSU). ***"
 	_ = f.SetCellValue("Data Setoran", "A5", note)
 	_ = f.SetCellStyle("Data Setoran", "A5", "N5", makeNoteStyle(f))
