@@ -128,24 +128,37 @@ func (s *LaporanService) Create(ctx context.Context, authBsuID int64, rawJSON st
 	if err != nil {
 		return 0, "Gagal memuat tarif BSU.", err
 	}
-	hargaByNorm := make(map[string]int, len(hargaLookup))
+	hargaByNorm := make(map[string]int, len(hargaLookup)*2)
 	for k, v := range hargaLookup {
-		hargaByNorm[strings.ToLower(strings.TrimSpace(k))] = v
+		hargaByNorm[repository.NormalizeProdukKey(k)] = v
+		hargaByNorm[repository.NormalizeProdukCompact(k)] = v
 	}
 	allProduk, err := s.repo.ListAllProduk(ctx)
 	if err != nil {
 		return 0, "Gagal memuat katalog produk.", err
 	}
-	produkByName := make(map[string]domain.Produk, len(allProduk))
+	produkByName := make(map[string]domain.Produk, len(allProduk)*2)
 	for _, pr := range allProduk {
-		produkByName[strings.ToLower(strings.TrimSpace(pr.NamaSampah))] = pr
+		produkByName[repository.NormalizeProdukKey(pr.NamaSampah)] = pr
+		produkByName[repository.NormalizeProdukCompact(pr.NamaSampah)] = pr
+	}
+	lookupProdukAndHarga := func(namaSampah string) (domain.Produk, int, bool) {
+		for _, k := range repository.ProdukLookupKeys(namaSampah) {
+			if pr, ok := produkByName[k]; ok {
+				harga := hargaByNorm[repository.NormalizeProdukKey(pr.NamaSampah)]
+				if harga == 0 {
+					harga = hargaByNorm[repository.NormalizeProdukCompact(pr.NamaSampah)]
+				}
+				return pr, harga, true
+			}
+		}
+		return domain.Produk{}, 0, false
 	}
 
 	var details []domain.PenimbanganDetailItem
 
 	for namaSampah, info := range p.Organik {
-		normKey := strings.ToLower(strings.TrimSpace(namaSampah))
-		pr, ok := produkByName[normKey]
+		pr, harga, ok := lookupProdukAndHarga(namaSampah)
 		if !ok {
 			continue
 		}
@@ -153,7 +166,6 @@ func (s *LaporanService) Create(ctx context.Context, authBsuID int64, rawJSON st
 		if !ok || berat < 0 {
 			return 0, "Berat sampah tidak boleh bernilai negatif.", ErrLaporanValidation
 		}
-		harga := hargaByNorm[normKey]
 		details = append(details, domain.PenimbanganDetailItem{
 			IDProduk:      pr.ID,
 			Berat:         berat,
@@ -164,8 +176,7 @@ func (s *LaporanService) Create(ctx context.Context, authBsuID int64, rawJSON st
 
 	for _, items := range p.Anorganik {
 		for namaSampah, info := range items {
-			normKey := strings.ToLower(strings.TrimSpace(namaSampah))
-			pr, ok := produkByName[normKey]
+			pr, harga, ok := lookupProdukAndHarga(namaSampah)
 			if !ok {
 				continue
 			}
@@ -173,7 +184,6 @@ func (s *LaporanService) Create(ctx context.Context, authBsuID int64, rawJSON st
 			if !ok || berat < 0 {
 				return 0, "Berat sampah tidak boleh bernilai negatif.", ErrLaporanValidation
 			}
-			harga := hargaByNorm[normKey]
 			details = append(details, domain.PenimbanganDetailItem{
 				IDProduk:      pr.ID,
 				Berat:         berat,

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"bsip-backend/internal/repository"
@@ -53,6 +54,14 @@ func (s *HargaService) SaveToday(ctx context.Context, reqBsuID, authBsuID int64,
 	}
 	today := time.Now().Format("2006-01-02")
 	if err := s.repo.UpsertTodayPrices(ctx, authBsuID, today, prices); err != nil {
+		var unmatchedErr *repository.UnmatchedProdukError
+		if errors.As(err, &unmatchedErr) {
+			sample := unmatchedErr.Names
+			if len(sample) > 5 {
+				sample = sample[:5]
+			}
+			return "Jenis sampah belum terdaftar di master produk: " + strings.Join(sample, ", "), ErrHargaValidation
+		}
 		return "Gagal menyimpan data harga.", err
 	}
 	return "", nil

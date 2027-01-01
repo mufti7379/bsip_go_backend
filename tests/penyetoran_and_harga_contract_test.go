@@ -291,6 +291,7 @@ func TestMySQLHargaRepoBatchedUpsert(t *testing.T) {
 	mock.ExpectQuery("SELECT id, COALESCE\\(nama_sampah, ''\\) FROM m_produk").WillReturnRows(
 		sqlmock.NewRows([]string{"id", "nama_sampah"}).
 			AddRow(5, "Sisa Makanan").
+			AddRow(8, "Botol Bersih").
 			AddRow(18, "Injek/Mainan").
 			AddRow(21, "HDPE").
 			AddRow(23, "Kardus").
@@ -301,19 +302,48 @@ func TestMySQLHargaRepoBatchedUpsert(t *testing.T) {
 			AddRow(5, "2027-01-01"), // Sisa Makanan already exists today -> UPDATE; rest -> batch INSERT
 	)
 	mock.ExpectExec("UPDATE m_harga SET harga = CASE id_produk").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO m_harga").WillReturnResult(sqlmock.NewResult(1, 3))
+	mock.ExpectExec("INSERT INTO m_harga \\(id_bsu, id_produk, harga, berlaku_dari\\)").WillReturnResult(sqlmock.NewResult(1, 4))
 	mock.ExpectCommit()
 
 	err = repo.UpsertTodayPrices(context.Background(), 10, "2027-01-01", map[string]int{
-		"Sisa Makanan":   750,
-		"Injek / Mainan": 1200, // spaced slash matches "Injek/Mainan"
-		"Hdpe":           3500, // lowercase/mixed case matches "HDPE"
-		"Kardus":         2000,
-		"Unknown Item":   9999, // ignored cleanly
+		"Sisa Makanan":         750,
+		"Botol Bersih (PET A)": 3200, // Flutter label maps to legacy "Botol Bersih"
+		"Injek / Mainan":       1200, // spaced slash matches "Injek/Mainan"
+		"Hdpe":                 3500, // lowercase/mixed case matches "HDPE"
+		"Kardus":               2000,
+		"Unknown Item":         9999, // ignored cleanly when other items matched
 	})
 	if err != nil {
 		t.Fatalf("UpsertTodayPrices batched failed: %v", err)
 	}
+
+	// Verify GetLatestPrices scans both int and DECIMAL strings cleanly AND emits Flutter aliases
+	mock.ExpectQuery("SELECT COALESCE\\(p\\.nama_sampah, ''\\), h\\.harga").WillReturnRows(
+		sqlmock.NewRows([]string{"nama_sampah", "harga"}).
+			AddRow("Botol Bersih", "3200.00").
+			AddRow("Injek/Mainan", 1200).
+			AddRow("HDPE", 3500),
+	)
+	got, err := repo.GetLatestPrices(context.Background(), 10, "2027-01-01")
+	if err != nil {
+		t.Fatalf("GetLatestPrices failed: %v", err)
+	}
+	if got["Botol Bersih"] != 3200 || got["Botol Bersih (PET A)"] != 3200 ||
+		got["Injek/Mainan"] != 1200 || got["Injek / Mainan"] != 1200 ||
+		got["HDPE"] != 3500 || got["Hdpe"] != 3500 {
+		t.Fatalf("expected canonical + Flutter alias prices, got %+v", got)
+	}
+
+	// Verify submitting ONLY unmatched product names returns UnmatchedProdukError (no silent 201)
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT id, COALESCE\\(nama_sampah, ''\\) FROM m_produk").WillReturnRows(
+		sqlmock.NewRows([]string{"id", "nama_sampah"}).AddRow(5, "Sisa Makanan"),
+	)
+	mock.ExpectRollback()
+	if err := repo.UpsertTodayPrices(context.Background(), 10, "2027-01-01", map[string]int{"Tidak Ada": 500}); err == nil {
+		t.Fatalf("expected UnmatchedProdukError when 0 submitted items match m_produk")
+	}
+
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet sqlmock expectations: %v", err)
 	}
