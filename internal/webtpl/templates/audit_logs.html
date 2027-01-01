@@ -1,0 +1,339 @@
+{{template "admin_header" .}}
+{{template "admin_topbar" .}}
+{{template "admin_sidebar" .}}
+
+<div class="main-content">
+    <div class="page-content">
+        <div class="container-fluid">
+            <div class="row mb-3">
+                <div class="col-12">
+                    <div class="page-title-box d-sm-flex align-items-center justify-content-between">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <h4 class="mb-sm-0"><i class="ri-history-line me-1 text-primary"></i> {{.title}}</h4>
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Khusus Super Admin (Role 1)</span>
+                        </div>
+                        <ol class="breadcrumb m-0">
+                            <li class="breadcrumb-item"><a href="/dashboard">Dashboard</a></li>
+                            <li class="breadcrumb-item">System</li>
+                            <li class="breadcrumb-item active">Log Perubahan Data</li>
+                        </ol>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KPI Summary Cards -->
+            <div class="row g-3 mb-3">
+                <div class="col-xl-3 col-md-6">
+                    <div class="card mb-0">
+                        <div class="card-body d-flex justify-content-between">
+                            <div>
+                                <p class="text-truncate font-size-14 mb-2">Total Perubahan</p>
+                                <h4 class="mb-1" id="audit-kpi-total">0</h4>
+                                <p class="text-muted mb-0 small">Sesuai filter aktif</p>
+                            </div>
+                            <div class="avatar-sm">
+                                <span class="avatar-title bg-light text-primary rounded-3">
+                                    <i class="ri-file-list-3-line font-size-24"></i>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-xl-3 col-md-6">
+                    <div class="card mb-0">
+                        <div class="card-body d-flex justify-content-between">
+                            <div>
+                                <p class="text-truncate font-size-14 mb-2">Perubahan Hari Ini</p>
+                                <h4 class="mb-1" id="audit-kpi-today">0</h4>
+                                <p class="text-muted mb-0 small">Aktivitas hari berjalan</p>
+                            </div>
+                            <div class="avatar-sm">
+                                <span class="avatar-title bg-light text-success rounded-3">
+                                    <i class="ri-time-line font-size-24"></i>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-xl-3 col-md-6">
+                    <div class="card mb-0">
+                        <div class="card-body d-flex justify-content-between">
+                            <div>
+                                <p class="text-truncate font-size-14 mb-2">User Mengubah Data</p>
+                                <h4 class="mb-1" id="audit-kpi-actors">0</h4>
+                                <p class="text-muted mb-0 small">Pelaku unik terdeteksi</p>
+                            </div>
+                            <div class="avatar-sm">
+                                <span class="avatar-title bg-light text-info rounded-3">
+                                    <i class="ri-user-search-line font-size-24"></i>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-xl-3 col-md-6">
+                    <div class="card mb-0">
+                        <div class="card-body d-flex justify-content-between">
+                            <div>
+                                <p class="text-truncate font-size-14 mb-2">Hapus / Non-aktif</p>
+                                <h4 class="mb-1" id="audit-kpi-critical">0</h4>
+                                <p class="text-muted mb-0 small">Aksi sensitif tercatat</p>
+                            </div>
+                            <div class="avatar-sm">
+                                <span class="avatar-title bg-light text-danger rounded-3">
+                                    <i class="ri-shield-check-line font-size-24"></i>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filter & DataTable -->
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <div class="row g-2 align-items-end mb-3">
+                        <div class="col-md-2">
+                            <label class="form-label font-size-13 text-muted mb-1">Dari Tanggal</label>
+                            <input type="date" id="f-min-date" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label font-size-13 text-muted mb-1">Sampai Tanggal</label>
+                            <input type="date" id="f-max-date" class="form-control form-control-sm">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label font-size-13 text-muted mb-1">Modul</label>
+                            <select id="f-module" class="form-select form-select-sm">
+                                <option value="">-- Semua Modul --</option>
+                                {{range .modules}}<option value="{{.}}">{{.}}</option>{{end}}
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label font-size-13 text-muted mb-1">Aksi</label>
+                            <select id="f-action" class="form-select form-select-sm">
+                                <option value="">-- Semua Aksi --</option>
+                                {{range .actions}}<option value="{{.}}">{{.}}</option>{{end}}
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label font-size-13 text-muted mb-1">Sumber</label>
+                            <select id="f-actor-type" class="form-select form-select-sm">
+                                <option value="">-- Semua Sumber --</option>
+                                <option value="web">Web Admin</option>
+                                <option value="mobile">Mobile BSU</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2 d-flex gap-1">
+                            <button type="button" id="btn-audit-filter" class="btn btn-primary btn-sm flex-grow-1"><i class="ri-filter-line me-1"></i>Filter</button>
+                            <button type="button" id="btn-audit-reset" class="btn btn-light btn-sm border" title="Reset Filter"><i class="ri-refresh-line"></i></button>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table id="datatable-audit-logs" class="table table-hover table-bordered align-middle nowrap" style="width:100%">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width:145px;">Waktu</th>
+                                    <th>User / Pelaku</th>
+                                    <th>Modul</th>
+                                    <th class="text-center">Aksi</th>
+                                    <th>Ringkasan Perubahan</th>
+                                    <th class="text-center">IP Address</th>
+                                    <th class="text-center" style="width:75px;">Detail</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {{template "admin_footer" .}}
+</div>
+</div>
+
+<!-- Modal Detail Perubahan Data -->
+<div class="modal fade" id="modalAuditDetail" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="ri-history-line me-1 text-primary"></i> Detail Log Perubahan Data</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="auditDetailBody"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{template "admin_scripts" .}}
+<script>
+(function () {
+    function esc(v) {
+        if (v === null || v === undefined) return '';
+        return String(v).replace(/[&<>"']/g, function (s) {
+            return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[s];
+        });
+    }
+
+    function fmtInt(n) {
+        return Number(n || 0).toLocaleString('id-ID');
+    }
+
+    function actionBadge(act) {
+        var a = String(act || '').toUpperCase();
+        var cls = 'bg-secondary';
+        if (a === 'CREATE' || a === 'ACTIVATE' || a === 'BULK_ACTIVATE') cls = 'bg-success';
+        else if (a === 'UPDATE' || a === 'ACCESS') cls = 'bg-warning text-dark';
+        else if (a === 'DELETE' || a === 'DEACTIVATE' || a === 'BULK_DEACTIVATE' || a === 'REVOKE' || a === 'RESET') cls = 'bg-danger';
+        else if (a === 'IMPORT') cls = 'bg-info text-dark';
+        return '<span class="badge ' + cls + '">' + esc(a || '-') + '</span>';
+    }
+
+    function roleBadge(row) {
+        if (row.actor_type === 'mobile') {
+            return '<span class="badge bg-info-subtle text-info">Mobile BSU</span>';
+        }
+        var r = Number(row.role_id || 0);
+        var cls = r === 1 ? 'bg-danger-subtle text-danger' : (r === 2 ? 'bg-primary-subtle text-primary' : 'bg-secondary-subtle text-secondary');
+        return '<span class="badge ' + cls + '">' + esc(row.role_label || ('Role ' + r)) + '</span>';
+    }
+
+    var rowStore = {};
+
+    var dt = $('#datatable-audit-logs').DataTable({
+        processing: true,
+        serverSide: true,
+        ordering: false,
+        responsive: false,
+        autoWidth: false,
+        pageLength: 25,
+        lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
+        ajax: {
+            url: '/system/audit-logs/data',
+            type: 'GET',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            data: function (d) {
+                d.min_date = $('#f-min-date').val() || '';
+                d.max_date = $('#f-max-date').val() || '';
+                d.module = $('#f-module').val() || '';
+                d.action = $('#f-action').val() || '';
+                d.actor_type = $('#f-actor-type').val() || '';
+            },
+            dataSrc: function (json) {
+                var sum = json.summary || {};
+                $('#audit-kpi-total').text(fmtInt(sum.total_filtered != null ? sum.total_filtered : json.recordsFiltered));
+                $('#audit-kpi-today').text(fmtInt(sum.today_count));
+                $('#audit-kpi-actors').text(fmtInt(sum.unique_actors));
+                $('#audit-kpi-critical').text(fmtInt(sum.critical_count));
+                rowStore = {};
+                var rows = json.data || [];
+                rows.forEach(function (r) { rowStore[String(r.id)] = r; });
+                return rows;
+            }
+        },
+        columns: [
+            {
+                data: 'created_display',
+                render: function (d) {
+                    return '<span class="text-nowrap small fw-medium">' + esc(d || '-') + '</span>';
+                }
+            },
+            {
+                data: 'user_name',
+                render: function (d, t, r) {
+                    return '<div class="fw-semibold">' + esc(r.user_name || '-') + ' ' + roleBadge(r) + '</div>' +
+                           '<small class="text-muted">' + esc(r.user_email || ('ID #' + (r.user_id || 0))) + '</small>';
+                }
+            },
+            {
+                data: 'module',
+                render: function (d) {
+                    return '<span class="badge bg-light text-dark border">' + esc(d || '-') + '</span>';
+                }
+            },
+            {
+                data: 'action',
+                className: 'text-center',
+                render: function (d) { return actionBadge(d); }
+            },
+            {
+                data: 'summary',
+                render: function (d, t, r) {
+                    var target = r.entity_id ? ' <span class="badge bg-light text-muted border">Target: ' + esc(r.entity_id) + '</span>' : '';
+                    return '<div class="text-wrap" style="max-width:360px;">' + esc(d || '-') + target + '</div>';
+                }
+            },
+            {
+                data: 'ip_address',
+                className: 'text-center',
+                render: function (d) { return '<code class="small">' + esc(d || '-') + '</code>'; }
+            },
+            {
+                data: 'id',
+                className: 'text-center',
+                render: function (d) {
+                    return '<button type="button" class="btn btn-outline-primary btn-sm btn-audit-detail" data-id="' + esc(d) + '"><i class="ri-eye-line"></i></button>';
+                }
+            }
+        ],
+        language: {
+            processing: 'Memuat log perubahan...',
+            search: '',
+            searchPlaceholder: 'Cari user, email, ringkasan, IP...',
+            lengthMenu: 'Tampilkan _MENU_',
+            info: 'Menampilkan _START_–_END_ dari _TOTAL_ log',
+            infoEmpty: 'Belum ada log perubahan data',
+            zeroRecords: 'Tidak ada log perubahan yang cocok',
+            paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' }
+        }
+    });
+
+    if (typeof attachPageJump === 'function') attachPageJump(dt);
+
+    $('#btn-audit-filter').on('click', function () { dt.ajax.reload(); });
+    $('#f-min-date, #f-max-date, #f-module, #f-action, #f-actor-type').on('change', function () { dt.ajax.reload(); });
+    $('#btn-audit-reset').on('click', function () {
+        $('#f-min-date, #f-max-date, #f-module, #f-action, #f-actor-type').val('');
+        dt.search('').ajax.reload();
+    });
+
+    $('#datatable-audit-logs tbody').on('click', '.btn-audit-detail', function () {
+        var r = rowStore[String(this.dataset.id)];
+        if (!r) return;
+
+        var payloadHtml = '<p class="text-muted small mb-0">Tidak ada data perubahan tambahan yang dikirim.</p>';
+        if (r.payload_json) {
+            try {
+                var parsed = JSON.parse(r.payload_json);
+                payloadHtml = '<pre class="bg-light border rounded p-3 mb-0 small" style="max-height:320px;overflow:auto;">' + esc(JSON.stringify(parsed, null, 2)) + '</pre>';
+            } catch (e) {
+                payloadHtml = '<pre class="bg-light border rounded p-3 mb-0 small" style="max-height:320px;overflow:auto;">' + esc(r.payload_json) + '</pre>';
+            }
+        }
+
+        $('#auditDetailBody').html(
+            '<div class="row g-2 small mb-3 border rounded p-2 bg-light">' +
+                '<div class="col-md-6"><strong>Waktu:</strong> ' + esc(r.created_display || '-') + '</div>' +
+                '<div class="col-md-6"><strong>Status HTTP:</strong> <span class="badge bg-success-subtle text-success">' + esc(r.status_code) + '</span></div>' +
+                '<div class="col-md-6"><strong>User / Pelaku:</strong> ' + esc(r.user_name || '-') + ' (' + esc(r.user_email || '-') + ')</div>' +
+                '<div class="col-md-6"><strong>Role / Sumber:</strong> ' + roleBadge(r) + '</div>' +
+                '<div class="col-md-6"><strong>Modul:</strong> ' + esc(r.module || '-') + '</div>' +
+                '<div class="col-md-6"><strong>Aksi:</strong> ' + actionBadge(r.action) + (r.entity_id ? ' <span class="ms-1 text-muted">Target: ' + esc(r.entity_id) + '</span>' : '') + '</div>' +
+                '<div class="col-md-12"><strong>Ringkasan:</strong> ' + esc(r.summary || '-') + '</div>' +
+                '<div class="col-md-6"><strong>Endpoint:</strong> <code>' + esc((r.method || '') + ' ' + (r.path || '')) + '</code></div>' +
+                '<div class="col-md-6"><strong>IP Address:</strong> <code>' + esc(r.ip_address || '-') + '</code></div>' +
+                '<div class="col-md-12"><strong>User-Agent:</strong> <span class="text-muted">' + esc(r.user_agent || '-') + '</span></div>' +
+            '</div>' +
+            '<h6 class="fw-semibold mb-2">Data Perubahan (Password &amp; Token Disembunyikan)</h6>' +
+            payloadHtml
+        );
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalAuditDetail')).show();
+    });
+})();
+</script>
+</body>
+</html>
