@@ -2,7 +2,9 @@ package router
 
 import (
 	"net/http"
+	"strings"
 
+	"bsip-backend/internal/cache"
 	"bsip-backend/internal/config"
 	"bsip-backend/internal/domain"
 	apiHandler "bsip-backend/internal/handler/api"
@@ -18,6 +20,7 @@ import (
 
 type Dependencies struct {
 	Cfg           *config.Config
+	Cache         cache.Store
 	SessMgr       *session.Manager
 	LoginSessions repository.LoginSessionRepository
 	RBACRepo      repository.RBACRepository
@@ -76,6 +79,26 @@ func New(d Dependencies) *gin.Engine {
 	r.Use(middleware.ObservabilityWithMetrics(metricsReg))
 	r.Use(middleware.CSRF(d.Cfg.CookieSec))
 	r.Use(webtpl.Attach(tplRenderer, d.RBACRepo, d.Storage, d.MasterRepo))
+	if d.Cache != nil {
+		r.Use(func(c *gin.Context) {
+			c.Next()
+			switch c.Request.Method {
+			case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+			default:
+				return
+			}
+			if c.Writer.Status() >= 400 {
+				return
+			}
+			p := c.Request.URL.Path
+			if strings.HasPrefix(p, "/manage/") ||
+				strings.HasPrefix(p, "/dashboard/laporan/") ||
+				p == "/api/laporan" ||
+				p == "/api/profile" {
+				cache.InvalidatePublicLanding(c.Request.Context(), d.Cache)
+			}
+		})
+	}
 
 	// Static assets (/assets/* from CI4 theme & /uploads/* for local storage fallback)
 	if d.Cfg != nil && d.Cfg.PublicAssetsDir != "" {

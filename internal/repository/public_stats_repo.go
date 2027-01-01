@@ -6,8 +6,29 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 )
+
+func round2(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return math.Round(v*100) / 100
+}
+
+func parseCoord(raw string) (float64, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, false
+	}
+	s = strings.ReplaceAll(s, ",", ".")
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	return v, true
+}
 
 type PublicStatsResponse struct {
 	Ringkasan               PublicStatsRingkasan       `json:"ringkasan"`
@@ -99,11 +120,11 @@ func (r *MySQLPublicStatsRepo) ComputePublicStats(ctx context.Context) (*PublicS
 		return nil, err
 	}
 
-	// 2. Reduksi per tahun
+	// 2. Reduksi per tahun (abaikan tgl NULL / zero-date 0000-00-00 agar tidak merusak grafik)
 	yrRows, err := r.db.QueryContext(ctx, `
 		SELECT YEAR(tgl_penimbangan) AS tahun, COALESCE(SUM(total_berat_all), 0) AS total_kg
 		FROM t_penimbangan
-		WHERE tgl_penimbangan IS NOT NULL
+		WHERE tgl_penimbangan IS NOT NULL AND YEAR(tgl_penimbangan) >= 2000
 		GROUP BY YEAR(tgl_penimbangan)
 		ORDER BY tahun ASC`)
 	if err != nil {
@@ -115,19 +136,24 @@ func (r *MySQLPublicStatsRepo) ComputePublicStats(ctx context.Context) (*PublicS
 	}
 	var totalReduksi float64
 	for yrRows.Next() {
-		var y int
+		var y sql.NullInt64
 		var kg float64
 		if err := yrRows.Scan(&y, &kg); err != nil {
 			yrRows.Close()
 			return nil, err
 		}
+		if !y.Valid || y.Int64 < 2000 {
+			continue
+		}
+		kg = round2(kg)
 		rawYears = append(rawYears, struct {
 			tahun   int
 			totalKg float64
-		}{y, kg})
+		}{int(y.Int64), kg})
 		totalReduksi += kg
 	}
 	yrRows.Close()
+	totalReduksi = round2(totalReduksi)
 
 	// Monthly active BSU for yearly averages
 	bsuAktifPerTahun := make(map[int]int)
@@ -180,13 +206,13 @@ func (r *MySQLPublicStatsRepo) ComputePublicStats(ctx context.Context) (*PublicS
 		})
 	}
 
-	// 3. Pemilahan sampah 4 kategori kanonik
+	// 3. Pemilahan sampah 4 kategori kanonik (case/whitespace-insensitive)
 	pemRows, err := r.db.QueryContext(ctx, `
 		SELECT
 			CASE
-				WHEN p.jenis_sampah = 'Organik' THEN 'organik'
-				WHEN p.tipe_sampah = 'Residu' THEN 'residu'
-				WHEN p.tipe_sampah = 'B3' THEN 'b3'
+				WHEN LOWER(TRIM(COALESCE(p.jenis_sampah, ''))) = 'organik' THEN 'organik'
+				WHEN LOWER(TRIM(COALESCE(p.tipe_sampah, ''))) = 'residu' THEN 'residu'
+				WHEN LOWER(TRIM(COALESCE(p.tipe_sampah, ''))) = 'b3' THEN 'b3'
 				ELSE 'daur_ulang'
 			END AS kategori,
 			COALESCE(SUM(d.berat), 0) AS total_kg
@@ -204,11 +230,11 @@ func (r *MySQLPublicStatsRepo) ComputePublicStats(ctx context.Context) (*PublicS
 			pemRows.Close()
 			return nil, err
 		}
-		beratByCat[cat] = kg
+		beratByCat[cat] = round2(kg)
 	}
 	pemRows.Close()
 
-	totalPemilahan := beratByCat["organik"] + beratByCat["daur_ulang"] + beratByCat["residu"] + beratByCat["b3"]
+	totalPemilahan := round2(beratByCat["organik"] + beratByCat["daur_ulang"] + beratByCat["residu"] + beratByCat["b3"])
 	catOrder := []struct {
 		key   string
 		label string
@@ -220,10 +246,10 @@ func (r *MySQLPublicStatsRepo) ComputePublicStats(ctx context.Context) (*PublicS
 	}
 	kats := make([]PublicPemilahanItem, 0, 4)
 	for _, c := range catOrder {
-		kg := beratByCat[c.key]
+		kg := round2(beratByCat[c.key])
 		persen := 0.0
 		if totalPemilahan > 0 {
-			persen = math.Round((kg/totalPemilahan)*10000) / 100
+			persen = round2((kg / totalPemilahan) * 100)
 		}
 		kats = append(kats, PublicPemilahanItem{
 			Kategori: c.key,
@@ -285,7 +311,7 @@ func (r *MySQLPublicStatsRepo) ListPublicMapPoints(ctx context.Context) ([]Publi
 		FROM m_bsu b
 		LEFT JOIN m_rw rw ON rw.id = b.id_rw
 		LEFT JOIN m_korlap kl ON kl.id = rw.id_korlap
-		WHERE b.latitude != '' AND b.longitude != ''
+		WHERE TRIM(COALESCE(b.latitude, '')) != '' AND TRIM(COALESCE(b.longitude, '')) != ''
 		ORDER BY kl.nama_kecamatan ASC, b.nama_bsu ASC`)
 	if err != nil {
 		return nil, err
@@ -299,15 +325,19 @@ func (r *MySQLPublicStatsRepo) ListPublicMapPoints(ctx context.Context) ([]Publi
 		if err := rows.Scan(&nama, &latS, &lngS, &kec); err != nil {
 			return nil, err
 		}
-		lat, _ := strconv.ParseFloat(latS, 64)
-		lng, _ := strconv.ParseFloat(lngS, 64)
+		lat, okLat := parseCoord(latS)
+		lng, okLng := parseCoord(lngS)
+		if !okLat || !okLng || lat == 0 || lng == 0 || lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+			continue
+		}
 		var kecPtr *string
 		if kec.Valid {
-			s := kec.String
-			kecPtr = &s
+			if trimmed := strings.TrimSpace(kec.String); trimmed != "" {
+				kecPtr = &trimmed
+			}
 		}
 		out = append(out, PublicBSUMapPoint{
-			NamaBSU:       nama,
+			NamaBSU:       strings.TrimSpace(nama),
 			Latitude:      lat,
 			Longitude:     lng,
 			NamaKecamatan: kecPtr,

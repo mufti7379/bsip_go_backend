@@ -38,8 +38,12 @@ func NewPublicStatsHandler(
 
 func (h *PublicStatsHandler) Stats(c *gin.Context) {
 	ctx := c.Request.Context()
-	if h.cache != nil {
-		if raw, ok, err := h.cache.Get(ctx, "public_stats_landing"); err == nil && ok && raw != "" {
+	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
+	c.Header("Pragma", "no-cache")
+
+	forceRefresh := c.Query("refresh") == "1"
+	if !forceRefresh && h.cache != nil {
+		if raw, ok, err := h.cache.Get(ctx, cache.KeyPublicStatsLanding); err == nil && ok && raw != "" && json.Valid([]byte(raw)) {
 			c.Data(http.StatusOK, "application/json; charset=utf-8", []byte(raw))
 			return
 		}
@@ -50,10 +54,19 @@ func (h *PublicStatsHandler) Stats(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal memuat statistik publik."})
 		return
 	}
+	if data.ReduksiSampahPerTahun == nil {
+		data.ReduksiSampahPerTahun = []repository.PublicReduksiTahunan{}
+	}
+	if data.PemilahanSampah.Kategori == nil {
+		data.PemilahanSampah.Kategori = []repository.PublicPemilahanItem{}
+	}
+	if data.BSUAktifBulanan == nil {
+		data.BSUAktifBulanan = []repository.PublicBSUAktifBulanan{}
+	}
 
 	if b, err := json.Marshal(data); err == nil {
 		if h.cache != nil {
-			_ = h.cache.Set(ctx, "public_stats_landing", string(b), publicCacheTTL)
+			_ = h.cache.Set(ctx, cache.KeyPublicStatsLanding, string(b), publicCacheTTL)
 		}
 		c.Data(http.StatusOK, "application/json; charset=utf-8", b)
 		return
@@ -63,8 +76,12 @@ func (h *PublicStatsHandler) Stats(c *gin.Context) {
 
 func (h *PublicStatsHandler) BSUMap(c *gin.Context) {
 	ctx := c.Request.Context()
-	if h.cache != nil {
-		if raw, ok, err := h.cache.Get(ctx, "public_bsu_map"); err == nil && ok && raw != "" {
+	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
+	c.Header("Pragma", "no-cache")
+
+	forceRefresh := c.Query("refresh") == "1"
+	if !forceRefresh && h.cache != nil {
+		if raw, ok, err := h.cache.Get(ctx, cache.KeyPublicBSUMap); err == nil && ok && raw != "" && json.Valid([]byte(raw)) {
 			c.Data(http.StatusOK, "application/json; charset=utf-8", []byte(raw))
 			return
 		}
@@ -81,7 +98,7 @@ func (h *PublicStatsHandler) BSUMap(c *gin.Context) {
 
 	if b, err := json.Marshal(points); err == nil {
 		if h.cache != nil {
-			_ = h.cache.Set(ctx, "public_bsu_map", string(b), publicCacheTTL)
+			_ = h.cache.Set(ctx, cache.KeyPublicBSUMap, string(b), publicCacheTTL)
 		}
 		c.Data(http.StatusOK, "application/json; charset=utf-8", b)
 		return

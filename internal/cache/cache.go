@@ -123,3 +123,32 @@ func (m *MemoryStore) Delete(_ context.Context, key string) error {
 func (m *MemoryStore) Ping(_ context.Context) error {
 	return nil
 }
+
+const (
+	KeyPublicStatsLanding = "go:public_stats_landing"
+	KeyPublicBSUMap       = "go:public_bsu_map"
+)
+
+// InvalidatePublicLanding clears cached landing-page stats, map points, and
+// dashboard aggregates so external consumers (bsi-patriot.id) immediately
+// observe fresh database state after any BSU/penyetoran/master mutation.
+func InvalidatePublicLanding(ctx context.Context, store Store) {
+	if store == nil {
+		return
+	}
+	todayKey := time.Now().Format("2006-01-02")
+	keys := []string{
+		KeyPublicStatsLanding,
+		KeyPublicBSUMap,
+		"public_stats_landing",
+		"public_bsu_map",
+		"dashboard_overview_counts",
+		"dashboard_total_berat",
+		"dashboard_aktivitas_counts",
+		"dashboard_bulanan_" + todayKey,
+		"dashboard_perbandingan_" + todayKey,
+	}
+	for _, k := range keys {
+		_ = store.Delete(ctx, k)
+	}
+}

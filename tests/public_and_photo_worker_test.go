@@ -112,7 +112,7 @@ func TestPublicStatsMapBannerAndPhotoWorker(t *testing.T) {
 		PublicStats: apiHandler.NewPublicStatsHandler(statsRepo, masterRepo, cacheStore, store),
 	})
 
-	// 1. /api/public/stats cached across 2 requests (statsCalls stays 1)
+	// 1. /api/public/stats cached across 2 requests (statsCalls stays 1), supports ?refresh=1 & ignores non-JSON cache
 	for i := 0; i < 2; i++ {
 		req := httptest.NewRequest(http.MethodGet, "/api/public/stats", nil)
 		req.Header.Set(middleware.PublicAPIKeyHeader, "pub-key-xyz")
@@ -122,9 +122,41 @@ func TestPublicStatsMapBannerAndPhotoWorker(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("expected 200 public stats, got %d", w.Code)
 		}
+		if w.Header().Get("Cache-Control") == "" {
+			t.Fatal("expected Cache-Control header on /api/public/stats")
+		}
 	}
 	if statsRepo.statsCalls != 1 {
 		t.Fatalf("expected cached stats (1 DB call), got %d", statsRepo.statsCalls)
+	}
+
+	// Corrupt/legacy PHP-serialized cache entry must be bypassed and recomputed cleanly
+	_ = cacheStore.Set(context.Background(), cache.KeyPublicStatsLanding, `a:1:{s:3:"foo";s:3:"bar";}`, time.Minute)
+	reqCorrupt := httptest.NewRequest(http.MethodGet, "/api/public/stats", nil)
+	reqCorrupt.Header.Set(middleware.PublicAPIKeyHeader, "pub-key-xyz")
+	wCorrupt := httptest.NewRecorder()
+	r.ServeHTTP(wCorrupt, reqCorrupt)
+	if wCorrupt.Code != http.StatusOK || !json.Valid(wCorrupt.Body.Bytes()) || statsRepo.statsCalls != 2 {
+		t.Fatalf("expected non-JSON cache bypass & recompute, code=%d calls=%d body=%s", wCorrupt.Code, statsRepo.statsCalls, wCorrupt.Body.String())
+	}
+
+	// ?refresh=1 forces immediate recompute
+	reqRefresh := httptest.NewRequest(http.MethodGet, "/api/public/stats?refresh=1", nil)
+	reqRefresh.Header.Set(middleware.PublicAPIKeyHeader, "pub-key-xyz")
+	wRefresh := httptest.NewRecorder()
+	r.ServeHTTP(wRefresh, reqRefresh)
+	if wRefresh.Code != http.StatusOK || statsRepo.statsCalls != 3 {
+		t.Fatalf("expected ?refresh=1 to bypass cache, code=%d calls=%d", wRefresh.Code, statsRepo.statsCalls)
+	}
+
+	// Cache invalidation helper clears public stats & map cache immediately
+	cache.InvalidatePublicLanding(context.Background(), cacheStore)
+	reqAfterInv := httptest.NewRequest(http.MethodGet, "/api/public/stats", nil)
+	reqAfterInv.Header.Set(middleware.PublicAPIKeyHeader, "pub-key-xyz")
+	wAfterInv := httptest.NewRecorder()
+	r.ServeHTTP(wAfterInv, reqAfterInv)
+	if wAfterInv.Code != http.StatusOK || statsRepo.statsCalls != 4 {
+		t.Fatalf("expected InvalidatePublicLanding to force fresh read, code=%d calls=%d", wAfterInv.Code, statsRepo.statsCalls)
 	}
 
 	// 2. /api/banner includes ready-to-use gambar_url

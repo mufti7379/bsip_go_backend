@@ -252,6 +252,9 @@ func (s *ImportService) ConfirmPenyetoran(ctx context.Context, sessID string) (*
 		res.DetailCount += n
 	}
 	_ = s.cache.Delete(ctx, "preview_penyetoran:"+sessID)
+	if res.SuccessCount > 0 {
+		cache.InvalidatePublicLanding(ctx, s.cache)
+	}
 	return res, true, nil
 }
 
@@ -269,6 +272,9 @@ func (s *ImportService) ImportPenyetoranDirect(ctx context.Context, filename str
 		}
 		res.SuccessCount++
 		res.DetailCount += n
+	}
+	if res.SuccessCount > 0 {
+		cache.InvalidatePublicLanding(ctx, s.cache)
 	}
 	return res, nil
 }

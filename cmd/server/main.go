@@ -89,6 +89,7 @@ func main() {
 
 	engine := router.New(router.Dependencies{
 		Cfg:                     cfg,
+		Cache:                   cacheStore,
 		SessMgr:                 sessMgr,
 		LoginSessions:           loginSessRepo,
 		RBACRepo:                rbacRepo,
