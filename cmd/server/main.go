@@ -41,6 +41,9 @@ func main() {
 	if err := db.EnsureAuthSchema(context.Background(), sqlDB); err != nil {
 		slog.Warn("ensure auth totp schema skipped/failed (verify user_totp & totp_resets tables exist)", "error", err)
 	}
+	if err := db.EnsureAuditSchema(context.Background(), sqlDB); err != nil {
+		slog.Warn("ensure audit_logs schema skipped/failed (verify audit_logs table exists)", "error", err)
+	}
 
 	cacheStore := cache.NewFromConfig(cfg)
 	hybridStore, err := storage.NewHybridStorage(cfg)
@@ -73,6 +76,7 @@ func main() {
 	dashboardRepo := repository.NewMySQLDashboardRepo(sqlDB)
 	reportRepo := repository.NewMySQLReportRepo(sqlDB)
 	pdfQueueRepo := repository.NewMySQLPDFQueueRepo(sqlDB)
+	auditLogRepo := repository.NewMySQLAuditLogRepo(sqlDB)
 
 	// Services
 	webAuthSvc := service.NewWebAuthService(cfg, userRepo, loginSessRepo, otpRepo, resetRepo, cacheStore, mailSvc).
@@ -106,9 +110,11 @@ func main() {
 		WebRenderer:             tplRenderer,
 		Storage:                 hybridStore,
 		MasterRepo:              masterRepo,
+		AuditLogRepo:            auditLogRepo,
 		WebAuth:                 webHandler.NewAuthHandler(webAuthSvc, sessMgr, userRepo, loginSessRepo),
 		WebProfile:              webHandler.NewProfileHandler(userRepo, rbacRepo, loginSessRepo, sessMgr, hybridStore).WithWebAuthService(webAuthSvc),
 		WebSystem:               webHandler.NewSystemHandler(rbacSvc, rbacRepo, userRepo, sessMgr),
+		WebAuditLog:             webHandler.NewAuditLogHandler(auditLogRepo),
 		WebBSU:                  webHandler.NewBSUHandler(masterSvc, masterRepo, sessMgr),
 		WebBanner:               webHandler.NewBannerHandler(masterRepo, sessMgr, hybridStore),
 		WebMasterPengguna:       webHandler.NewMasterPenggunaHandler(masterSvc, rbacSvc, masterRepo, sessMgr).WithDashboardService(dashboardSvc),

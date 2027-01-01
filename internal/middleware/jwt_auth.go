@@ -13,7 +13,11 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-const AuthBSUIDCtxKey = "auth_bsu_id"
+const (
+	AuthBSUIDCtxKey    = "auth_bsu_id"
+	AuthBSUNameCtxKey  = "auth_bsu_name"
+	AuthBSUEmailCtxKey = "auth_bsu_email"
+)
 
 // JWTAuth mirrors App\Filters\JwtFilter:
 // verifies Authorization Bearer HS256 JWT, checks m_bsu.is_active == 1,
@@ -97,6 +101,8 @@ func JWTAuth(jwtSecret string, bsuRepo repository.BSUAuthRepository) gin.Handler
 		}
 
 		c.Set(AuthBSUIDCtxKey, bsuID)
+		c.Set(AuthBSUNameCtxKey, userInDB.NamaBSU)
+		c.Set(AuthBSUEmailCtxKey, userInDB.EmailBSU)
 		c.Set("enduser.id", strconv.FormatInt(bsuID, 10))
 		c.Next()
 	}
@@ -109,6 +115,20 @@ func GetAuthBSUID(c *gin.Context) (int64, bool) {
 	}
 	id, ok := v.(int64)
 	return id, ok && id > 0
+}
+
+func GetAuthBSUIdentity(c *gin.Context) (id int64, name string, email string, ok bool) {
+	id, ok = GetAuthBSUID(c)
+	if !ok {
+		return 0, "", "", false
+	}
+	if v, exists := c.Get(AuthBSUNameCtxKey); exists {
+		name, _ = v.(string)
+	}
+	if v, exists := c.Get(AuthBSUEmailCtxKey); exists {
+		email, _ = v.(string)
+	}
+	return id, name, email, true
 }
 
 func extractBSUIDFromClaims(claims jwt.MapClaims) (int64, bool) {

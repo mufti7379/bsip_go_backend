@@ -248,6 +248,7 @@ var viewToTemplate = map[string]string{
 	"admin/menu":           "menu.html",
 	"admin/submenu":        "submenu.html",
 	"admin/user_list":      "user_list.html",
+	"admin/audit_logs":     "audit_logs.html",
 }
 
 func isModernPath(p string) bool {
@@ -311,6 +312,7 @@ func fallbackSidebarForRole(roleID int) []domain.SidebarGroup {
 				{Title: "Menu", URL: "system/menu", Icon: "ri-menu-line"},
 				{Title: "Submenu", URL: "system/submenu", Icon: "ri-list-check"},
 				{Title: "User Sistem", URL: "system/users", Icon: "ri-user-settings-line"},
+				{Title: "Log Perubahan Data", URL: "system/audit-logs", Icon: "ri-history-line"},
 			},
 		})
 	}
@@ -411,6 +413,9 @@ func Respond(c *gin.Context, status int, payload gin.H) {
 		if !hasSidebar {
 			data["sidebar"] = fallbackSidebarForRole(sess.RoleID)
 		}
+		if sb, ok := data["sidebar"].([]domain.SidebarGroup); ok {
+			data["sidebar"] = enforceAuditLogSidebar(sb, sess.RoleID)
+		}
 	}
 
 	// Enrich Dashboard specific helpers (tahun_list + bukti_url)
@@ -475,4 +480,74 @@ func Respond(c *gin.Context, status int, payload gin.H) {
 	data["payload_json"] = template.JS(jsonBytes)
 
 	r.Render(c, status, tplName, data)
+}
+
+const auditLogSidebarURL = "system/audit-logs"
+
+// enforceAuditLogSidebar guarantees that "Log Perubahan Data" appears in the sidebar
+// exclusively for Role 1 (Super Admin), even when menus come from the DB user_sub_menu table.
+func enforceAuditLogSidebar(groups []domain.SidebarGroup, roleID int) []domain.SidebarGroup {
+	if roleID != domain.RoleSuperAdmin {
+		out := make([]domain.SidebarGroup, 0, len(groups))
+		for _, g := range groups {
+			filtered := make([]domain.SubMenu, 0, len(g.Submenu))
+			for _, sm := range g.Submenu {
+				if strings.TrimPrefix(sm.URL, "/") == auditLogSidebarURL {
+					continue
+				}
+				if len(sm.Children) > 0 {
+					children := make([]domain.SubMenu, 0, len(sm.Children))
+					for _, ch := range sm.Children {
+						if strings.TrimPrefix(ch.URL, "/") == auditLogSidebarURL {
+							continue
+						}
+						children = append(children, ch)
+					}
+					sm.Children = children
+				}
+				filtered = append(filtered, sm)
+			}
+			g.Submenu = filtered
+			out = append(out, g)
+		}
+		return out
+	}
+
+	// Super Admin: check if already present anywhere in sidebar
+	for _, g := range groups {
+		for _, sm := range g.Submenu {
+			if strings.TrimPrefix(sm.URL, "/") == auditLogSidebarURL {
+				return groups
+			}
+			for _, ch := range sm.Children {
+				if strings.TrimPrefix(ch.URL, "/") == auditLogSidebarURL {
+					return groups
+				}
+			}
+		}
+	}
+
+	auditItem := domain.SubMenu{
+		Title: "Log Perubahan Data",
+		URL:   auditLogSidebarURL,
+		Icon:  "ri-history-line",
+	}
+
+	out := make([]domain.SidebarGroup, len(groups))
+	copy(out, groups)
+	for i := range out {
+		if strings.EqualFold(strings.TrimSpace(out[i].Menu), "System") ||
+			strings.EqualFold(strings.TrimSpace(out[i].Menu), "Sistem") {
+			sub := make([]domain.SubMenu, len(out[i].Submenu), len(out[i].Submenu)+1)
+			copy(sub, out[i].Submenu)
+			sub = append(sub, auditItem)
+			out[i].Submenu = sub
+			return out
+		}
+	}
+	return append(out, domain.SidebarGroup{
+		Menu:    "System",
+		IsTitle: true,
+		Submenu: []domain.SubMenu{auditItem},
+	})
 }

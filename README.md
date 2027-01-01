@@ -1,6 +1,6 @@
-# BSIP Go-Gin Backend (`mvp/`) — Fase 1 & 1.5 (MySQL Existing)
+# Go-Gin Backend Utama (`mvp/`) — Fase 1 & 1.5 (MySQL Existing)
 
-Migrasi Full Backend **Bank Sampah Induk Patriot (BSIP / ETOS)** dari CodeIgniter 4.7 ke **Go + Gin** dengan database **MySQL 8.4 existing**, lengkap dengan Web Admin SSR HTML, Prometheus `/metrics`, Docker Compose, unit `systemd`, konfigurasi Nginx, dan GitHub Actions CI.
+Migrasi Full Backend **Backend utama project** dari CodeIgniter 4.7 ke **Go + Gin** dengan database **MySQL 8.4 existing**, lengkap dengan Web Admin SSR HTML, Prometheus `/metrics`, Docker Compose, unit `systemd`, konfigurasi Nginx, dan GitHub Actions CI.
 
 ## Prasyarat
 - Go `1.26.0+` (terverifikasi penuh di Go `1.26.0` dan Go `1.27.5`)

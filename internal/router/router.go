@@ -41,10 +41,12 @@ type Dependencies struct {
 	WebRenderer             *webtpl.Renderer
 	Storage                 storage.Service
 	MasterRepo              repository.MasterRepository
+	AuditLogRepo            repository.AuditLogRepository
 	Metrics                 *middleware.MetricsRegistry
 	WebAuth                 *webHandler.AuthHandler
 	WebProfile              *webHandler.ProfileHandler
 	WebSystem               *webHandler.SystemHandler
+	WebAuditLog             *webHandler.AuditLogHandler
 	WebBSU                  *webHandler.BSUHandler
 	WebBanner               *webHandler.BannerHandler
 	WebMasterPengguna       *webHandler.MasterPenggunaHandler
@@ -78,6 +80,9 @@ func New(d Dependencies) *gin.Engine {
 	r.Use(middleware.SecurityHeaders(d.Cfg != nil && d.Cfg.CookieSec))
 	r.Use(middleware.ObservabilityWithMetrics(metricsReg))
 	r.Use(middleware.CSRF(d.Cfg.CookieSec))
+	if d.AuditLogRepo != nil {
+		r.Use(middleware.AuditLog(d.AuditLogRepo))
+	}
 	r.Use(webtpl.Attach(tplRenderer, d.RBACRepo, d.Storage, d.MasterRepo))
 	if d.Cache != nil {
 		r.Use(func(c *gin.Context) {
@@ -365,6 +370,12 @@ func New(d Dependencies) *gin.Engine {
 			sysGroup.GET("/users/template", d.WebImport.TemplateUser)
 			sysGroup.POST("/users/import", d.WebImport.ImportUser)
 		}
+	}
+
+	if d.WebAuditLog != nil {
+		auditGroup := r.Group("/system", authSuper)
+		auditGroup.GET("/audit-logs", d.WebAuditLog.Index)
+		auditGroup.GET("/audit-logs/data", d.WebAuditLog.Data)
 	}
 
 	// ========================================================================
