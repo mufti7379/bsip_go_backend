@@ -135,7 +135,7 @@ function editUser(id) {
         });
 }
 $(document).ready(function () {
-    var dt = $('#tblUsers').DataTable({ responsive: true, autoWidth: false, pageLength: 25, language: { search: '', searchPlaceholder: 'Cari user...', paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' } } });
+    var dt = $('#tblUsers').DataTable({ responsive: false, autoWidth: false, pageLength: 25, language: { search: '', searchPlaceholder: 'Cari user...', paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' } } });
     if (typeof attachPageJump === 'function') attachPageJump(dt);
 });
 </script>

@@ -81,7 +81,7 @@
                 <div class="card-body">
                     <h4 class="card-title mb-4">Daftar Pengurus Pusat</h4>
                     <div class="table-responsive">
-                        <table id="datatable-pengurus" class="table table-hover table-centered dt-responsive nowrap" style="width:100%;">
+                        <table id="datatable-pengurus" class="table table-hover table-centered nowrap" style="width:100%;">
                             <thead class="table-light">
                                 <tr>
                                     <th class="text-center" style="width:50px;">No</th>
@@ -190,7 +190,7 @@ $(document).ready(function () {
             options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { callback: function (v) { return v + ' Kg'; } } } } }
         });
     }
-    var dt = $('#datatable-pengurus').DataTable({ responsive: true, autoWidth: false, pageLength: 25, language: { search: '', searchPlaceholder: 'Cari pengurus...', paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' } } });
+    var dt = $('#datatable-pengurus').DataTable({ responsive: false, autoWidth: false, pageLength: 25, language: { search: '', searchPlaceholder: 'Cari pengurus...', paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' } } });
     if (typeof attachPageJump === 'function') attachPageJump(dt);
 });
 </script>

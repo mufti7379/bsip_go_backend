@@ -72,7 +72,7 @@
                             </div>
 
                             <div class="table-responsive">
-                                <table id="datatable-bsu" class="table table-hover table-centered dt-responsive nowrap" style="width: 100%;">
+                                <table id="datatable-bsu" class="table table-hover table-centered nowrap" style="width: 100%;">
                                     <thead class="table-light">
                                         <tr>
                                             <th>No</th>
@@ -504,7 +504,7 @@ $(document).ready(function () {
         if (kel) loadKorlap(kec, kel, null);
     });
     var dt = $('#datatable-bsu').DataTable({
-        responsive: true, autoWidth: false, pageLength: 25,
+        responsive: false, autoWidth: false, pageLength: 25,
         lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
         language: { search: '', searchPlaceholder: 'Cari BSU...', lengthMenu: 'Tampilkan _MENU_', info: 'Menampilkan _START_–_END_ dari _TOTAL_', paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' } }
     });

@@ -218,7 +218,7 @@
         const specs = colSpecs || Object.keys(rows[0])
             .filter(k => k !== 'id' && k !== 'id_bsu' && k !== 'bulan_angka' && k !== 'password')
             .map(k => ({ key: k, title: k.replace(/_/g, ' ').toUpperCase() }));
-        let html = '<div class="table-responsive"><table id="' + id + '" class="table table-hover table-centered dt-responsive nowrap" style="width:100%"><thead class="table-light"><tr><th class="text-center" style="width:45px;">No</th>'
+        let html = '<div class="table-responsive"><table id="' + id + '" class="table table-hover table-centered nowrap" style="width:100%"><thead class="table-light"><tr><th class="text-center" style="width:45px;">No</th>'
             + specs.map(s => '<th class="' + (s.cls || '') + '">' + esc(s.title) + '</th>').join('') + '</tr></thead><tbody>';
         rows.forEach((r, idx) => {
             html += '<tr><td class="text-center">' + (idx + 1) + '</td>' + specs.map(s => {
@@ -232,7 +232,7 @@
     function initClientDT(selector) {
         if (window.jQuery && $.fn.DataTable && $(selector).length) {
             var dt = $(selector).DataTable({
-                responsive: true, autoWidth: false, pageLength: 25,
+                responsive: false, autoWidth: false, pageLength: 25,
                 lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
                 language: {
                     search: '', searchPlaceholder: 'Cari data...',
@@ -476,7 +476,7 @@
             </div>
             <div id="pdf-export-summary" class="d-none"></div>
             <div class="table-responsive">
-                <table id="reportServerTable" class="table table-hover table-centered dt-responsive nowrap" style="width:100%;">
+                <table id="reportServerTable" class="table table-hover table-centered nowrap" style="width:100%;">
                     <thead class="table-light"></thead>
                     <tbody></tbody>
                     ${spec.tfoot ? `<tfoot class="table-secondary fw-bold">${spec.tfoot}</tfoot>` : ''}
@@ -509,7 +509,7 @@
             <div id="pdf-export-summary" class="d-none"></div>
             <div id="group-accordion-wrap" class="mb-3 d-none"></div>
             <div class="table-responsive">
-                <table id="reportServerTable" class="table table-hover table-centered dt-responsive nowrap" style="width:100%;">
+                <table id="reportServerTable" class="table table-hover table-centered nowrap" style="width:100%;">
                     <thead class="table-light"></thead>
                     <tbody></tbody>
                     ${spec.tfoot ? `<tfoot class="table-secondary fw-bold">${spec.tfoot}</tfoot>` : ''}
@@ -625,7 +625,7 @@
             var dt = $('#reportServerTable').DataTable({
                 processing: true,
                 serverSide: true,
-                responsive: true,
+                responsive: false,
                 autoWidth: false,
                 pageLength: 25,
                 lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
@@ -693,7 +693,7 @@
             });
             window.__reportDT = dt;
             if (typeof attachPageJump === 'function') attachPageJump(dt);
-            $('#vertical-menu-btn').on('click', function () { setTimeout(() => dt.columns.adjust().responsive.recalc(), 350); });
+            $('#vertical-menu-btn').on('click', function () { setTimeout(() => { dt.columns.adjust(); }, 350); });
 
             var fStatus = document.getElementById('f-status');
             if (fStatus) fStatus.addEventListener('change', () => dt.ajax.reload());
@@ -950,7 +950,7 @@
             </div>
             <div id="pdf-jenis-alert" class="d-none"></div>
             <div class="table-responsive">
-                <table id="jenisSampahTable" class="table table-hover table-centered dt-responsive nowrap" style="width:100%;">
+                <table id="jenisSampahTable" class="table table-hover table-centered nowrap" style="width:100%;">
                     <thead class="table-light">
                         <tr>
                             <th class="text-center" style="width:45px;">No</th>

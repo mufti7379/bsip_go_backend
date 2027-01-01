@@ -61,6 +61,9 @@
 
     <link href="/assets/css/bootstrap.min.css" id="bootstrap-style" rel="stylesheet" />
     <link href="/assets/css/icons.min.css" rel="stylesheet" />
+    <link href="/assets/libs/datatables.net-bs4/css/dataTables.bootstrap4.min.css" rel="stylesheet" type="text/css" />
+    <link href="/assets/libs/datatables.net-buttons-bs4/css/buttons.bootstrap4.min.css" rel="stylesheet" type="text/css" />
+    <link href="/assets/libs/datatables.net-responsive-bs4/css/responsive.bootstrap4.min.css" rel="stylesheet" type="text/css" />
     <link href="/assets/css/app.min.css" id="app-style" rel="stylesheet" />
     <link href="/assets/css/custom.css?v=2" rel="stylesheet">
     {{if .is_modern}}
@@ -221,9 +224,17 @@
 <style>
     .btn-xs { padding: 0.2rem 0.4rem !important; font-size: 0.7rem !important; line-height: 1.2 !important; border-radius: 0.2rem !important; }
     .dt-buttons { margin-left: 10px !important; gap: 2px !important; }
-    .dataTables_filter { margin-right: 10px !important; display: flex; justify-content: flex-start; }
-    .dataTables_filter input { width: 150px !important; height: 28px !important; font-size: 0.8rem !important; margin-left: 0 !important; }
-    .dataTables_filter label { margin-bottom: 0 !important; }
+    .dataTables_filter { margin-right: 10px !important; display: flex; justify-content: flex-end; }
+    .dataTables_filter input { width: 180px !important; height: 32px !important; font-size: 0.85rem !important; margin-left: 6px !important; }
+    .dataTables_filter label { margin-bottom: 0 !important; display: inline-flex; align-items: center; }
+    .dataTables_length label { margin-bottom: 0 !important; display: inline-flex; align-items: center; gap: 6px; }
+    .dataTables_length select { width: auto !important; display: inline-block !important; }
+    ul.pagination, ul.dtr-details, ul.metismenu, ul.sub-menu { list-style: none !important; padding-left: 0; }
+    .dataTables_wrapper .dataTables_paginate { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
+    .dataTables_wrapper .dataTables_paginate .pagination { margin-bottom: 0 !important; }
+    table.dataTable thead th { white-space: nowrap; }
+    table.dataTable td, table.dataTable th { vertical-align: middle !important; }
+    table.dataTable tbody tr td::before { display: none !important; }
 </style>
 
 <script src="/assets/libs/jquery/jquery.min.js"></script>
