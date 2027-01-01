@@ -49,6 +49,20 @@ type PasswordResetRepository interface {
 	DeleteByID(ctx context.Context, id int64) error
 }
 
+type TOTPRepository interface {
+	FindByUserID(ctx context.Context, userID int64) (*domain.UserTOTP, error)
+	Upsert(ctx context.Context, rec *domain.UserTOTP) error
+	Enable(ctx context.Context, userID int64, verifiedAt time.Time) error
+	DeleteByUserID(ctx context.Context, userID int64) error
+}
+
+type TOTPResetRepository interface {
+	ReplaceForUser(ctx context.Context, rec *domain.TOTPReset) error
+	FindValidByTokenHash(ctx context.Context, tokenHash string, now time.Time) (*domain.TOTPReset, error)
+	DeleteByID(ctx context.Context, id int64) error
+	DeleteByUserID(ctx context.Context, userID int64) error
+}
+
 // ---------- MySQL Implementations ----------
 
 type MySQLUserRepo struct {
@@ -472,5 +486,114 @@ func (r *MySQLPasswordResetRepo) FindValidByTokenHash(ctx context.Context, token
 
 func (r *MySQLPasswordResetRepo) DeleteByID(ctx context.Context, id int64) error {
 	_, err := r.db.ExecContext(ctx, `DELETE FROM password_resets WHERE id = ?`, id)
+	return err
+}
+
+// ---------- TOTPRepository ----------
+
+type MySQLTOTPRepo struct {
+	db *sql.DB
+}
+
+func NewMySQLTOTPRepo(db *sql.DB) *MySQLTOTPRepo {
+	return &MySQLTOTPRepo{db: db}
+}
+
+func (r *MySQLTOTPRepo) FindByUserID(ctx context.Context, userID int64) (*domain.UserTOTP, error) {
+	var rec domain.UserTOTP
+	var enabled int
+	var verifiedAt sql.NullTime
+	err := r.db.QueryRowContext(ctx,
+		`SELECT user_id, secret, enabled, verified_at, updated_at FROM user_totp WHERE user_id = ? LIMIT 1`,
+		userID).Scan(&rec.UserID, &rec.Secret, &enabled, &verifiedAt, &rec.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rec.Enabled = enabled == 1
+	if verifiedAt.Valid {
+		t := verifiedAt.Time
+		rec.VerifiedAt = &t
+	}
+	return &rec, nil
+}
+
+func (r *MySQLTOTPRepo) Upsert(ctx context.Context, rec *domain.UserTOTP) error {
+	en := 0
+	if rec.Enabled {
+		en = 1
+	}
+	now := rec.UpdatedAt
+	if now.IsZero() {
+		now = time.Now()
+	}
+	_, err := r.db.ExecContext(ctx,
+		`INSERT INTO user_totp (user_id, secret, enabled, verified_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?)
+		 ON DUPLICATE KEY UPDATE secret = VALUES(secret), enabled = VALUES(enabled), verified_at = VALUES(verified_at), updated_at = VALUES(updated_at)`,
+		rec.UserID, rec.Secret, en, rec.VerifiedAt, now)
+	return err
+}
+
+func (r *MySQLTOTPRepo) Enable(ctx context.Context, userID int64, verifiedAt time.Time) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE user_totp SET enabled = 1, verified_at = ?, updated_at = ? WHERE user_id = ?`,
+		verifiedAt, verifiedAt, userID)
+	return err
+}
+
+func (r *MySQLTOTPRepo) DeleteByUserID(ctx context.Context, userID int64) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM user_totp WHERE user_id = ?`, userID)
+	return err
+}
+
+// ---------- TOTPResetRepository ----------
+
+type MySQLTOTPResetRepo struct {
+	db *sql.DB
+}
+
+func NewMySQLTOTPResetRepo(db *sql.DB) *MySQLTOTPResetRepo {
+	return &MySQLTOTPResetRepo{db: db}
+}
+
+func (r *MySQLTOTPResetRepo) ReplaceForUser(ctx context.Context, rec *domain.TOTPReset) error {
+	if _, err := r.db.ExecContext(ctx, `DELETE FROM totp_resets WHERE user_id = ?`, rec.UserID); err != nil {
+		return err
+	}
+	now := rec.CreatedAt
+	if now.IsZero() {
+		now = time.Now()
+	}
+	_, err := r.db.ExecContext(ctx,
+		`INSERT INTO totp_resets (user_id, email, token, expired_at, created_at) VALUES (?, ?, ?, ?, ?)`,
+		rec.UserID, rec.Email, rec.TokenHash, rec.ExpiredAt, now)
+	return err
+}
+
+func (r *MySQLTOTPResetRepo) FindValidByTokenHash(ctx context.Context, tokenHash string, now time.Time) (*domain.TOTPReset, error) {
+	var rec domain.TOTPReset
+	err := r.db.QueryRowContext(ctx,
+		`SELECT id, user_id, email, token, expired_at, created_at
+		 FROM totp_resets WHERE token = ? AND expired_at >= ? LIMIT 1`,
+		tokenHash, now).Scan(&rec.ID, &rec.UserID, &rec.Email, &rec.TokenHash, &rec.ExpiredAt, &rec.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+func (r *MySQLTOTPResetRepo) DeleteByID(ctx context.Context, id int64) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM totp_resets WHERE id = ?`, id)
+	return err
+}
+
+func (r *MySQLTOTPResetRepo) DeleteByUserID(ctx context.Context, userID int64) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM totp_resets WHERE user_id = ?`, userID)
 	return err
 }

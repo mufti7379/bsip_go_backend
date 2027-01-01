@@ -116,6 +116,11 @@ func New(d Dependencies) *gin.Engine {
 		r.GET("/reset_password", d.WebAuth.ResetPasswordView)
 		r.POST("/reset_password", d.WebAuth.ProcessResetPassword)
 
+		r.GET("/forgot_authenticator", d.WebAuth.ForgotAuthenticatorView)
+		r.POST("/forgot_authenticator", d.WebAuth.ProcessForgotAuthenticator)
+		r.GET("/reset_authenticator", d.WebAuth.ResetAuthenticatorView)
+		r.POST("/reset_authenticator", d.WebAuth.ProcessResetAuthenticator)
+
 		r.GET("/forbidden", d.WebAuth.Forbidden)
 		r.GET("/auth/blocked", d.WebAuth.Forbidden)
 	}
@@ -166,6 +171,7 @@ func New(d Dependencies) *gin.Engine {
 	if d.WebProfile != nil {
 		r.GET("/profile", authAll, d.WebProfile.Profile)
 		r.POST("/profile", authAll, d.WebProfile.UpdateProfile)
+		r.POST("/profile/authenticator/reset", authAll, d.WebProfile.ResetAuthenticator)
 		r.GET("/profile/devices", authAll, d.WebProfile.Devices)
 		r.POST("/profile/devices/revoke/:id", authAll, d.WebProfile.RevokeDevice)
 	}

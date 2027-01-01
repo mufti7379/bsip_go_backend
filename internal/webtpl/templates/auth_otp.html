@@ -11,13 +11,18 @@
                 </picture>
             </div>
 
-            <h2 class="am-aside-title">Satu Langkah<br>Lagi</h2>
-            <p class="am-aside-text">Verifikasi kode untuk melindungi akun Anda dari akses yang tidak sah.</p>
+            {{if eq .otp_mode "totp_setup"}}
+            <h2 class="am-aside-title">Aktivasi<br>Authenticator</h2>
+            <p class="am-aside-text">Hubungkan akun Anda dengan Google Authenticator atau Microsoft Authenticator agar login lebih cepat &amp; aman.</p>
+            {{else}}
+            <h2 class="am-aside-title">Verifikasi<br>2 Langkah</h2>
+            <p class="am-aside-text">Masukkan kode 6 digit dari Google Authenticator atau Microsoft Authenticator di perangkat Anda.</p>
+            {{end}}
 
             <div class="am-art" aria-hidden="true">
-                <span class="am-chip c1"><i class="ri-mail-line"></i></span>
+                <span class="am-chip c1"><i class="ri-smartphone-line"></i></span>
                 <span class="am-chip c2"><i class="ri-lock-line"></i></span>
-                <span class="am-chip c3"><i class="ri-recycle-line"></i></span>
+                <span class="am-chip c3"><i class="ri-qr-code-line"></i></span>
                 <div class="am-art-main"><i class="ri-shield-check-line"></i></div>
             </div>
         </aside>
@@ -32,10 +37,22 @@
                     </picture>
                 </div>
 
-                <h1 class="am-title">Verifikasi OTP</h1>
-                <p class="am-sub">
-                    Kami telah mengirim kode 6 digit ke <strong>{{.email}}</strong>.
-                </p>
+                {{if eq .otp_mode "totp_setup"}}
+                    <h1 class="am-title">Aktivasi Authenticator</h1>
+                    <p class="am-sub">
+                        Scan QR Code di bawah dengan <strong>Google Authenticator</strong> atau <strong>Microsoft Authenticator</strong>, lalu masukkan kode 6 digit untuk akun <strong>{{.email}}</strong>.
+                    </p>
+                {{else if eq .otp_mode "email_otp"}}
+                    <h1 class="am-title">Verifikasi OTP</h1>
+                    <p class="am-sub">
+                        Kami telah mengirim kode 6 digit ke <strong>{{.email}}</strong>.
+                    </p>
+                {{else}}
+                    <h1 class="am-title">Verifikasi Authenticator</h1>
+                    <p class="am-sub">
+                        Masukkan kode 6 digit dari <strong>Google Authenticator</strong> atau <strong>Microsoft Authenticator</strong> untuk akun <strong>{{.email}}</strong>.
+                    </p>
+                {{end}}
 
                 {{if .error}}
                     <div class="am-alert error">
@@ -51,33 +68,62 @@
                     </div>
                 {{end}}
 
+                {{if eq .otp_mode "totp_setup"}}
+                    <div style="text-align:center; background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:14px; margin-bottom:16px;">
+                        {{if .qr_data_uri}}
+                        <img src="{{safeDataURI .qr_data_uri}}" alt="QR Code Authenticator" width="196" height="196" style="display:inline-block; background:#fff; padding:8px; border-radius:10px; border:1px solid #e2e8f0;">
+                        {{end}}
+                        <div style="margin-top:10px; font-size:12px; color:#475569;">
+                            Atau masukkan kode manual di aplikasi Authenticator:
+                        </div>
+                        <div style="margin-top:6px; display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap;">
+                            <code id="totpManualKey" style="font-size:13px; font-weight:700; letter-spacing:1.2px; background:#fff; color:#0f172a; padding:6px 10px; border-radius:8px; border:1px dashed #cbd5e1; user-select:all;">{{.manual_key}}</code>
+                            <button type="button" id="copySecretBtn" class="am-link" style="font-size:12px; padding:4px 8px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">
+                                <i class="ri-file-copy-line"></i> Salin
+                            </button>
+                        </div>
+                    </div>
+                {{end}}
+
                 <form action="/login/otp" method="post">
                     <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
 
                     <div class="am-field">
-                        <label class="am-label" for="otpInput">Kode OTP</label>
+                        <label class="am-label" for="otpInput">
+                            {{if eq .otp_mode "email_otp"}}Kode OTP{{else}}Kode 6 Digit Authenticator{{end}}
+                        </label>
                         <input type="text" name="otp" id="otpInput" class="am-input am-otp" required autofocus
-                            inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code"
+                            inputmode="numeric" pattern="[0-9\s]*" maxlength="7" autocomplete="one-time-code"
                             placeholder="••••••">
                     </div>
 
-                    <button type="submit" class="am-btn">Verifikasi &amp; Masuk</button>
+                    <button type="submit" class="am-btn">
+                        {{if eq .otp_mode "totp_setup"}}Aktifkan &amp; Masuk{{else}}Verifikasi &amp; Masuk{{end}}
+                    </button>
 
                     <div class="am-row" style="margin:22px 0 0;">
                         <a href="/login/otp/cancel" class="am-link muted">
                             <i class="ri-arrow-left-line"></i> Kembali ke Login
                         </a>
+                        {{if eq .otp_mode "email_otp"}}
                         <span id="resendWrap">
                             <button type="button" id="resendBtn" class="am-link">
                                 Kirim Ulang Kode<span id="resendCountdown"></span>
                             </button>
                         </span>
+                        {{else if eq .otp_mode "totp"}}
+                        <a href="/forgot_authenticator" class="am-link">
+                            HP Hilang / Lupa Auth?
+                        </a>
+                        {{end}}
                     </div>
                 </form>
 
+                {{if eq .otp_mode "email_otp"}}
                 <form id="resendForm" action="/login/otp/resend" method="post" style="display:none">
                     <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
                 </form>
+                {{end}}
             </div>
         </main>
 
@@ -86,28 +132,42 @@
 
 <script>
     (function () {
+        var copyBtn = document.getElementById('copySecretBtn');
+        var keyEl = document.getElementById('totpManualKey');
+        if (copyBtn && keyEl) {
+            copyBtn.addEventListener('click', function () {
+                var raw = (keyEl.textContent || '').replace(/\s+/g, '');
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(raw).then(function () {
+                        copyBtn.innerHTML = '<i class="ri-check-line"></i> Tersalin';
+                        setTimeout(function () { copyBtn.innerHTML = '<i class="ri-file-copy-line"></i> Salin'; }, 2000);
+                    });
+                }
+            });
+        }
+
         var resendBtn = document.getElementById('resendBtn');
         var countdownEl = document.getElementById('resendCountdown');
-        var remaining = {{if .resendWait}}{{.resendWait}}{{else}}0{{end}};
-
-        function tick() {
-            if (remaining > 0) {
-                resendBtn.disabled = true;
-                countdownEl.textContent = ' (' + remaining + 's)';
-                remaining--;
-                setTimeout(tick, 1000);
-            } else {
-                resendBtn.disabled = false;
-                countdownEl.textContent = '';
+        if (resendBtn && countdownEl) {
+            var remaining = {{if .resendWait}}{{.resendWait}}{{else}}0{{end}};
+            function tick() {
+                if (remaining > 0) {
+                    resendBtn.disabled = true;
+                    countdownEl.textContent = ' (' + remaining + 's)';
+                    remaining--;
+                    setTimeout(tick, 1000);
+                } else {
+                    resendBtn.disabled = false;
+                    countdownEl.textContent = '';
+                }
             }
+            tick();
+            resendBtn.addEventListener('click', function () {
+                if (!resendBtn.disabled) {
+                    document.getElementById('resendForm').submit();
+                }
+            });
         }
-        tick();
-
-        resendBtn.addEventListener('click', function () {
-            if (!resendBtn.disabled) {
-                document.getElementById('resendForm').submit();
-            }
-        });
     })();
 </script>
 

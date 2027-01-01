@@ -38,6 +38,10 @@ func main() {
 	}
 	defer sqlDB.Close()
 
+	if err := db.EnsureAuthSchema(context.Background(), sqlDB); err != nil {
+		slog.Warn("ensure auth totp schema skipped/failed (verify user_totp & totp_resets tables exist)", "error", err)
+	}
+
 	cacheStore := cache.NewFromConfig(cfg)
 	hybridStore, err := storage.NewHybridStorage(cfg)
 	if err != nil {
@@ -57,6 +61,8 @@ func main() {
 	loginSessRepo := repository.NewMySQLLoginSessionRepo(sqlDB)
 	otpRepo := repository.NewMySQLLoginOTPRepo(sqlDB)
 	resetRepo := repository.NewMySQLPasswordResetRepo(sqlDB)
+	totpRepo := repository.NewMySQLTOTPRepo(sqlDB)
+	totpResetRepo := repository.NewMySQLTOTPResetRepo(sqlDB)
 	rbacRepo := repository.NewMySQLRBACRepo(sqlDB)
 	bsuAuthRepo := repository.NewMySQLBSUAuthRepo(sqlDB)
 	masterRepo := repository.NewMySQLMasterRepo(sqlDB)
@@ -69,7 +75,8 @@ func main() {
 	pdfQueueRepo := repository.NewMySQLPDFQueueRepo(sqlDB)
 
 	// Services
-	webAuthSvc := service.NewWebAuthService(cfg, userRepo, loginSessRepo, otpRepo, resetRepo, cacheStore, mailSvc)
+	webAuthSvc := service.NewWebAuthService(cfg, userRepo, loginSessRepo, otpRepo, resetRepo, cacheStore, mailSvc).
+		WithTOTP(totpRepo, totpResetRepo)
 	rbacSvc := service.NewRBACService(rbacRepo, userRepo, loginSessRepo)
 	mobileAuthSvc := service.NewMobileAuthService(cfg, bsuAuthRepo, cacheStore)
 	masterSvc := service.NewMasterService(cfg, masterRepo, mailSvc)
@@ -99,7 +106,7 @@ func main() {
 		Storage:                 hybridStore,
 		MasterRepo:              masterRepo,
 		WebAuth:                 webHandler.NewAuthHandler(webAuthSvc, sessMgr, userRepo, loginSessRepo),
-		WebProfile:              webHandler.NewProfileHandler(userRepo, rbacRepo, loginSessRepo, sessMgr, hybridStore),
+		WebProfile:              webHandler.NewProfileHandler(userRepo, rbacRepo, loginSessRepo, sessMgr, hybridStore).WithWebAuthService(webAuthSvc),
 		WebSystem:               webHandler.NewSystemHandler(rbacSvc, rbacRepo, userRepo, sessMgr),
 		WebBSU:                  webHandler.NewBSUHandler(masterSvc, masterRepo, sessMgr),
 		WebBanner:               webHandler.NewBannerHandler(masterRepo, sessMgr, hybridStore),

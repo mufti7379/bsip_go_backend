@@ -1,0 +1,84 @@
+{{template "auth_header" .}}
+
+<div class="am-page">
+    <div class="am-card">
+
+        <aside class="am-aside">
+            <div class="am-brand">
+                <picture>
+                    <source srcset="/assets/images/resik.webp" type="image/webp">
+                    <img src="/assets/images/resik.png" alt="RESIK" width="32" height="40">
+                </picture>
+            </div>
+
+            <h2 class="am-aside-title">Reset<br>Authenticator</h2>
+            <p class="am-aside-text">Setelah reset, seluruh perangkat aktif akan di-logout dan Anda dapat scan QR baru di perangkat Anda.</p>
+
+            <div class="am-art" aria-hidden="true">
+                <span class="am-chip c1"><i class="ri-lock-line"></i></span>
+                <span class="am-chip c2"><i class="ri-qr-code-line"></i></span>
+                <span class="am-chip c3"><i class="ri-shield-check-line"></i></span>
+                <div class="am-art-main"><i class="ri-shield-keyhole-line"></i></div>
+            </div>
+        </aside>
+
+        <main class="am-main">
+            <div class="am-form-wrap">
+
+                <div class="am-mobile-brand">
+                    <picture>
+                        <source srcset="/assets/images/resik.webp" type="image/webp">
+                        <img src="/assets/images/resik.png" alt="RESIK" width="42" height="52">
+                    </picture>
+                </div>
+
+                <h1 class="am-title">Konfirmasi Reset</h1>
+                <p class="am-sub">Masukkan password akun <strong>{{.email}}</strong> untuk mereset Google / Microsoft Authenticator.</p>
+
+                {{if .error}}
+                    <div class="am-alert error">
+                        <i class="ri-error-warning-line"></i>
+                        <span>{{.error}}</span>
+                    </div>
+                {{end}}
+
+                {{if .success}}
+                    <div class="am-alert ok">
+                        <i class="ri-checkbox-circle-line"></i>
+                        <span>{{.success}}</span>
+                    </div>
+                {{end}}
+
+                <form action="/reset_authenticator" method="post">
+                    <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+                    <input type="hidden" name="token" value="{{.token}}">
+
+                    <div class="am-field">
+                        <label class="am-label" for="confirmAuthPassword">Password Akun</label>
+                        <input type="password" name="password" id="confirmAuthPassword" class="am-input" required autofocus
+                            autocomplete="current-password" placeholder="Masukkan password Anda">
+                        <button type="button" class="am-eye" data-toggle-password="confirmAuthPassword" aria-label="Tampilkan password">
+                            <i class="ri-eye-line"></i>
+                        </button>
+                    </div>
+
+                    <div class="am-row">
+                        <span></span>
+                        <a href="/forgot_password" class="am-link">Lupa Password juga?</a>
+                    </div>
+
+                    <button type="submit" class="am-btn">Reset Authenticator</button>
+
+                    <div class="am-foot">
+                        <a href="/login" class="am-link muted">
+                            <i class="ri-arrow-left-line"></i> Kembali ke Login
+                        </a>
+                    </div>
+                </form>
+            </div>
+        </main>
+
+    </div>
+</div>
+
+{{template "auth_footer" .}}

@@ -13,6 +13,7 @@ import (
 	"bsip-backend/internal/domain"
 	"bsip-backend/internal/middleware"
 	"bsip-backend/internal/repository"
+	"bsip-backend/internal/service"
 	"bsip-backend/internal/session"
 	"bsip-backend/internal/storage"
 	"bsip-backend/internal/webtpl"
@@ -27,6 +28,7 @@ type ProfileHandler struct {
 	sessions repository.LoginSessionRepository
 	sessMgr  *session.Manager
 	storage  storage.Service
+	authSvc  *service.WebAuthService
 }
 
 func NewProfileHandler(
@@ -45,18 +47,39 @@ func NewProfileHandler(
 	}
 }
 
+func (h *ProfileHandler) WithWebAuthService(authSvc *service.WebAuthService) *ProfileHandler {
+	h.authSvc = authSvc
+	return h
+}
+
 func (h *ProfileHandler) Profile(c *gin.Context) {
-	_, sess := middleware.GetWebSession(c)
+	sid, sess := middleware.GetWebSession(c)
 	user, _ := h.users.FindByEmail(c.Request.Context(), sess.Email)
 	role, _ := h.rbac.FindRoleByID(c.Request.Context(), sess.RoleID)
 	sidebar, _ := h.rbac.GetSidebarTree(c.Request.Context(), sess.RoleID)
 
+	flashErr, flashMsg := sess.FlashError, sess.FlashMessage
+	if flashErr != "" || flashMsg != "" {
+		sess.FlashError, sess.FlashMessage = "", ""
+		_, _ = h.sessMgr.Save(c, sid, sess)
+	}
+
+	totpEnabled := false
+	if h.authSvc != nil && user != nil {
+		if rec, err := h.authSvc.GetUserTOTPStatus(c.Request.Context(), user.ID); err == nil && rec != nil && rec.Enabled {
+			totpEnabled = true
+		}
+	}
+
 	webtpl.Respond(c, http.StatusOK, gin.H{
-		"view":    "admin/profile",
-		"title":   "Profil Saya",
-		"user":    user,
-		"role":    role,
-		"sidebar": sidebar,
+		"view":          "admin/profile",
+		"title":         "Profil Saya",
+		"user":          user,
+		"role":          role,
+		"sidebar":       sidebar,
+		"totp_enabled":  totpEnabled,
+		"flash_error":   flashErr,
+		"flash_message": flashMsg,
 	})
 }
 
@@ -222,4 +245,26 @@ func (h *ProfileHandler) RevokeDevice(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": false, "message": "Perangkat tidak ditemukan atau tidak bisa di-logout."})
+}
+
+func (h *ProfileHandler) ResetAuthenticator(c *gin.Context) {
+	sid, sess := middleware.GetWebSession(c)
+	if h.authSvc == nil {
+		sess.FlashError = "Layanan Authenticator tidak tersedia."
+		_, _ = h.sessMgr.Save(c, sid, sess)
+		c.Redirect(http.StatusFound, "/profile")
+		return
+	}
+	msg, err := h.authSvc.ResetAuthenticatorForLoggedInUser(c.Request.Context(), sess.UserID, c.PostForm("current_password"))
+	if err != nil {
+		sess.FlashError = msg
+		_, _ = h.sessMgr.Save(c, sid, sess)
+		c.Redirect(http.StatusFound, "/profile")
+		return
+	}
+	clean := &domain.WebSessionData{
+		FlashSuccess: "Authenticator berhasil direset. Silakan login kembali untuk scan QR di Google/Microsoft Authenticator baru.",
+	}
+	_, _ = h.sessMgr.Regenerate(c, sid, clean)
+	c.Redirect(http.StatusFound, "/login")
 }

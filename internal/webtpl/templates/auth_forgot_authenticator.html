@@ -1,0 +1,75 @@
+{{template "auth_header" .}}
+
+<div class="am-page">
+    <div class="am-card">
+
+        <aside class="am-aside">
+            <div class="am-brand">
+                <picture>
+                    <source srcset="/assets/images/resik.webp" type="image/webp">
+                    <img src="/assets/images/resik.png" alt="RESIK" width="32" height="40">
+                </picture>
+            </div>
+
+            <h2 class="am-aside-title">Pulihkan<br>Authenticator</h2>
+            <p class="am-aside-text">HP hilang atau aplikasi Google / Microsoft Authenticator terhapus? Kami kirimkan link pemulihan ke email Anda.</p>
+
+            <div class="am-art" aria-hidden="true">
+                <span class="am-chip c1"><i class="ri-smartphone-line"></i></span>
+                <span class="am-chip c2"><i class="ri-mail-send-line"></i></span>
+                <span class="am-chip c3"><i class="ri-shield-keyhole-line"></i></span>
+                <div class="am-art-main"><i class="ri-mail-lock-line"></i></div>
+            </div>
+        </aside>
+
+        <main class="am-main">
+            <div class="am-form-wrap">
+
+                <div class="am-mobile-brand">
+                    <picture>
+                        <source srcset="/assets/images/resik.webp" type="image/webp">
+                        <img src="/assets/images/resik.png" alt="RESIK" width="42" height="52">
+                    </picture>
+                </div>
+
+                <h1 class="am-title">Lupa Authenticator</h1>
+                <p class="am-sub">Masukkan email terdaftar untuk menerima link reset Google / Microsoft Authenticator melalui email.</p>
+
+                {{if .error}}
+                    <div class="am-alert error">
+                        <i class="ri-error-warning-line"></i>
+                        <span>{{.error}}</span>
+                    </div>
+                {{end}}
+
+                {{if .success}}
+                    <div class="am-alert ok">
+                        <i class="ri-checkbox-circle-line"></i>
+                        <span>{{.success}}</span>
+                    </div>
+                {{end}}
+
+                <form action="/forgot_authenticator" method="post">
+                    <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+
+                    <div class="am-field">
+                        <label class="am-label" for="forgotAuthEmail">Email</label>
+                        <input type="email" name="email" id="forgotAuthEmail" class="am-input" required autofocus
+                            autocomplete="email" value="{{.prefill_email}}" placeholder="Masukkan email Anda">
+                    </div>
+
+                    <button type="submit" class="am-btn">Kirim Link Reset Authenticator</button>
+
+                    <div class="am-foot">
+                        <a href="/login" class="am-link muted">
+                            <i class="ri-arrow-left-line"></i> Kembali ke Login
+                        </a>
+                    </div>
+                </form>
+            </div>
+        </main>
+
+    </div>
+</div>
+
+{{template "auth_footer" .}}

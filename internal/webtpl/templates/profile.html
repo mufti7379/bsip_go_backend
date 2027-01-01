@@ -85,6 +85,41 @@
                     </div>
                 </div>
             </form>
+
+            <div class="row">
+                <div class="col-xl-8 offset-xl-4">
+                    <div class="card">
+                        <div class="card-body">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                                <h4 class="card-title mb-0"><i class="ri-shield-keyhole-line align-middle me-1 text-primary"></i> Autentikasi 2 Faktor (Google / Microsoft Authenticator)</h4>
+                                {{if .totp_enabled}}
+                                    <span class="badge bg-success">Aktif</span>
+                                {{else}}
+                                    <span class="badge bg-warning text-dark">Belum Aktif</span>
+                                {{end}}
+                            </div>
+                            <p class="text-muted font-size-13 mb-3">
+                                Login akun menggunakan kode 6 digit dari Google Authenticator atau Microsoft Authenticator.
+                                Jika ingin pindah HP atau mengganti aplikasi Authenticator, masukkan password Anda lalu klik Reset di bawah.
+                            </p>
+                            <form method="post" action="/profile/authenticator/reset" onsubmit="return confirm('Reset Authenticator? Semua perangkat akan di-logout dan Anda perlu scan QR ulang saat login berikutnya.');">
+                                <input type="hidden" name="etos_csrf_token" value="{{.csrf_token}}">
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-md-7">
+                                        <label class="form-label">Konfirmasi Password Saat Ini</label>
+                                        <input type="password" name="current_password" class="form-control" required autocomplete="current-password" placeholder="Masukkan password Anda">
+                                    </div>
+                                    <div class="col-md-5">
+                                        <button type="submit" class="btn btn-outline-danger w-100">
+                                            <i class="ri-refresh-line align-middle me-1"></i> Ganti / Reset Authenticator
+                                        </button>
+                                    </div>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
     {{template "admin_footer" .}}

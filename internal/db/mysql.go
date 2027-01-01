@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
@@ -58,4 +59,34 @@ func OpenMySQL(cfg *config.Config) (*sql.DB, error) {
 	conn.SetConnMaxIdleTime(2 * time.Minute)
 
 	return conn, nil
+}
+
+// EnsureAuthSchema idempotently ensures TOTP Authenticator & recovery tables exist
+// without altering the existing CI4 user table.
+func EnsureAuthSchema(ctx context.Context, conn *sql.DB) error {
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS user_totp (
+			user_id BIGINT NOT NULL PRIMARY KEY,
+			secret VARCHAR(255) NOT NULL,
+			enabled TINYINT(1) NOT NULL DEFAULT 0,
+			verified_at DATETIME NULL,
+			updated_at DATETIME NOT NULL
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+		`CREATE TABLE IF NOT EXISTS totp_resets (
+			id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+			user_id BIGINT NOT NULL,
+			email VARCHAR(255) NOT NULL,
+			token VARCHAR(64) NOT NULL,
+			expired_at DATETIME NOT NULL,
+			created_at DATETIME NOT NULL,
+			KEY idx_totp_resets_user (user_id),
+			UNIQUE KEY uk_totp_resets_token (token)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+	}
+	for _, q := range stmts {
+		if _, err := conn.ExecContext(ctx, q); err != nil {
+			return fmt.Errorf("ensure auth schema: %w", err)
+		}
+	}
+	return nil
 }

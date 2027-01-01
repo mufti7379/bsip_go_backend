@@ -75,6 +75,8 @@ func (h *AuthHandler) LoginProcess(c *gin.Context) {
 		OTPPendingUserID:  res.User.ID,
 		OTPPendingExpires: res.OTPExpires.Unix(),
 		OTPLastSent:       res.OTPLastSent.Unix(),
+		OTPMode:           res.OTPMode,
+		OTPAttempts:       0,
 	}
 	_, _ = h.sessMgr.Regenerate(c, sid, pending)
 	c.Redirect(http.StatusFound, "/login/otp")
@@ -88,25 +90,53 @@ func (h *AuthHandler) OTPView(c *gin.Context) {
 		return
 	}
 
-	wait := int(domain.OTPResendCooldown.Seconds()) - int(time.Now().Unix()-data.OTPLastSent)
-	if wait < 0 {
-		wait = 0
-	}
-
 	errMsg, sucMsg := data.FlashError, data.FlashSuccess
 	if errMsg != "" || sucMsg != "" {
 		data.FlashError, data.FlashSuccess = "", ""
 		_, _ = h.sessMgr.Save(c, sid, data)
 	}
 
-	webtpl.Respond(c, http.StatusOK, gin.H{
-		"view":       "auth/otp",
-		"title":      "Verifikasi OTP",
-		"email":      service.MaskEmail(user.Email),
-		"resendWait": wait,
-		"error":      errMsg,
-		"success":    sucMsg,
-	})
+	mode := data.OTPMode
+	if mode == "" {
+		if h.authSvc.UsesTOTP() {
+			mode = "totp"
+		} else {
+			mode = "email_otp"
+		}
+	}
+
+	payload := gin.H{
+		"view":     "auth/otp",
+		"title":    "Verifikasi Authenticator",
+		"email":    service.MaskEmail(user.Email),
+		"otp_mode": mode,
+		"error":    errMsg,
+		"success":  sucMsg,
+	}
+
+	if mode == "totp_setup" {
+		setup, err := h.authSvc.PrepareTOTPSetup(c.Request.Context(), user)
+		if err != nil {
+			clean := &domain.WebSessionData{FlashError: "Gagal menyiapkan Authenticator. Silakan login ulang."}
+			_, _ = h.sessMgr.Save(c, sid, clean)
+			c.Redirect(http.StatusFound, "/login")
+			return
+		}
+		payload["title"] = "Aktivasi Google / Microsoft Authenticator"
+		payload["qr_data_uri"] = setup.QRDataURI
+		payload["manual_key"] = setup.ManualKey
+		payload["issuer"] = setup.Issuer
+		payload["account"] = setup.Account
+	} else if mode == "email_otp" {
+		wait := int(domain.OTPResendCooldown.Seconds()) - int(time.Now().Unix()-data.OTPLastSent)
+		if wait < 0 {
+			wait = 0
+		}
+		payload["title"] = "Verifikasi OTP"
+		payload["resendWait"] = wait
+	}
+
+	webtpl.Respond(c, http.StatusOK, payload)
 }
 
 func (h *AuthHandler) OTPVerify(c *gin.Context) {
@@ -118,9 +148,19 @@ func (h *AuthHandler) OTPVerify(c *gin.Context) {
 	}
 
 	code := c.PostForm("otp")
-	res, msg, err := h.authSvc.VerifyOTP(c.Request.Context(), user.ID, code, c.Request.UserAgent(), c.ClientIP())
+	var (
+		res *service.VerifyOTPResult
+		msg string
+		err error
+	)
+	if data.OTPMode == "totp" || data.OTPMode == "totp_setup" || h.authSvc.UsesTOTP() {
+		res, msg, err = h.authSvc.VerifyTOTP(c.Request.Context(), user.ID, code, data.OTPAttempts, c.Request.UserAgent(), c.ClientIP())
+	} else {
+		res, msg, err = h.authSvc.VerifyOTP(c.Request.Context(), user.ID, code, c.Request.UserAgent(), c.ClientIP())
+	}
 	if err != nil {
 		if errors.Is(err, service.ErrOTPInvalid) {
+			data.OTPAttempts++
 			data.FlashError = msg
 			_, _ = h.sessMgr.Save(c, sid, data)
 			c.Redirect(http.StatusFound, "/login/otp")
@@ -156,6 +196,10 @@ func (h *AuthHandler) OTPResend(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/login")
 		return
 	}
+	if data.OTPMode == "totp" || data.OTPMode == "totp_setup" || h.authSvc.UsesTOTP() {
+		c.Redirect(http.StatusFound, "/login/otp")
+		return
+	}
 
 	wait := int(domain.OTPResendCooldown.Seconds()) - int(time.Now().Unix()-data.OTPLastSent)
 	if wait > 0 {
@@ -179,6 +223,8 @@ func (h *AuthHandler) OTPCancel(c *gin.Context) {
 	data.OTPPendingUserID = 0
 	data.OTPPendingExpires = 0
 	data.OTPLastSent = 0
+	data.OTPMode = ""
+	data.OTPAttempts = 0
 	_, _ = h.sessMgr.Save(c, sid, data)
 	c.Redirect(http.StatusFound, "/login")
 }
@@ -236,6 +282,91 @@ func (h *AuthHandler) ProcessResetPassword(c *gin.Context) {
 
 	data.FlashSuccess = "Password berhasil diubah"
 	_, _ = h.sessMgr.Save(c, sid, data)
+	c.Redirect(http.StatusFound, "/login")
+}
+
+func (h *AuthHandler) ForgotAuthenticatorView(c *gin.Context) {
+	sid, data := h.sessMgr.Load(c)
+	errMsg, sucMsg := data.FlashError, data.FlashSuccess
+	if errMsg != "" || sucMsg != "" {
+		data.FlashError, data.FlashSuccess = "", ""
+		_, _ = h.sessMgr.Save(c, sid, data)
+	}
+	prefillEmail := ""
+	if data.OTPPendingUserID > 0 {
+		if u, err := h.users.FindByID(c.Request.Context(), data.OTPPendingUserID); err == nil && u != nil {
+			prefillEmail = u.Email
+		}
+	}
+	webtpl.Respond(c, http.StatusOK, gin.H{
+		"view":          "auth/forgot_authenticator",
+		"title":         "Lupa Authenticator / HP Hilang",
+		"prefill_email": prefillEmail,
+		"error":         errMsg,
+		"success":       sucMsg,
+	})
+}
+
+func (h *AuthHandler) ProcessForgotAuthenticator(c *gin.Context) {
+	sid, data := h.sessMgr.Load(c)
+	h.authSvc.RequestAuthenticatorReset(c.Request.Context(), c.PostForm("email"))
+	data.OTPPendingUserID = 0
+	data.OTPPendingExpires = 0
+	data.OTPMode = ""
+	data.OTPAttempts = 0
+	data.FlashSuccess = "Jika email Anda terdaftar, link reset Authenticator telah dikirim ke email Anda."
+	_, _ = h.sessMgr.Save(c, sid, data)
+	c.Redirect(http.StatusFound, "/login")
+}
+
+func (h *AuthHandler) ResetAuthenticatorView(c *gin.Context) {
+	sid, data := h.sessMgr.Load(c)
+	token := c.Query("token")
+	rec, err := h.authSvc.ValidateAuthenticatorResetToken(c.Request.Context(), token)
+	if err != nil {
+		data.FlashError = "Token reset Authenticator tidak valid atau sudah kedaluwarsa."
+		_, _ = h.sessMgr.Save(c, sid, data)
+		c.Redirect(http.StatusFound, "/login")
+		return
+	}
+	errMsg, sucMsg := data.FlashError, data.FlashSuccess
+	if errMsg != "" || sucMsg != "" {
+		data.FlashError, data.FlashSuccess = "", ""
+		_, _ = h.sessMgr.Save(c, sid, data)
+	}
+	webtpl.Respond(c, http.StatusOK, gin.H{
+		"view":    "auth/reset_authenticator",
+		"title":   "Reset Authenticator",
+		"token":   token,
+		"email":   service.MaskEmail(rec.Email),
+		"error":   errMsg,
+		"success": sucMsg,
+	})
+}
+
+func (h *AuthHandler) ProcessResetAuthenticator(c *gin.Context) {
+	sid, data := h.sessMgr.Load(c)
+	token := c.PostForm("token")
+	password := c.PostForm("password")
+
+	msg, err := h.authSvc.ResetAuthenticator(c.Request.Context(), token, password)
+	if err != nil {
+		if errors.Is(err, service.ErrInvalidAuthResetToken) {
+			data.FlashError = msg
+			_, _ = h.sessMgr.Save(c, sid, data)
+			c.Redirect(http.StatusFound, "/login")
+			return
+		}
+		data.FlashError = msg
+		_, _ = h.sessMgr.Save(c, sid, data)
+		c.Redirect(http.StatusFound, "/reset_authenticator?token="+token)
+		return
+	}
+
+	clean := &domain.WebSessionData{
+		FlashSuccess: "Authenticator berhasil direset dan semua perangkat telah di-logout. Silakan login kembali untuk mendaftarkan Google/Microsoft Authenticator baru.",
+	}
+	_, _ = h.sessMgr.Regenerate(c, sid, clean)
 	c.Redirect(http.StatusFound, "/login")
 }
 

@@ -161,6 +161,12 @@ func NewRenderer() (*Renderer, error) {
 		"yearNow": func() int { return time.Now().Year() },
 		"inc":     func(i int) int { return i + 1 },
 		"mul":     func(a, b int) int { return a * b },
+		"safeDataURI": func(s string) template.URL {
+			if strings.HasPrefix(s, "data:image/png;base64,") {
+				return template.URL(s)
+			}
+			return ""
+		},
 	}
 	t, err := template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")
 	if err != nil {
@@ -220,10 +226,12 @@ func (r *Renderer) Render(c *gin.Context, status int, name string, data any) {
 }
 
 var viewToTemplate = map[string]string{
-	"auth/login":           "auth_login.html",
-	"auth/otp":             "auth_otp.html",
-	"auth/forgot_password": "auth_forgot.html",
-	"auth/reset_password":  "auth_reset.html",
+	"auth/login":                "auth_login.html",
+	"auth/otp":                  "auth_otp.html",
+	"auth/forgot_password":      "auth_forgot.html",
+	"auth/reset_password":       "auth_reset.html",
+	"auth/forgot_authenticator": "auth_forgot_authenticator.html",
+	"auth/reset_authenticator":  "auth_reset_authenticator.html",
 	"errors/403":           "error_403.html",
 	"admin/dashboard":      "dashboard.html",
 	"admin/maps_view":      "maps_view.html",

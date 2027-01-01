@@ -20,27 +20,31 @@ import (
 	"bsip-backend/internal/domain"
 	"bsip-backend/internal/mailer"
 	"bsip-backend/internal/repository"
+	"bsip-backend/internal/totp"
 
 	"golang.org/x/crypto/bcrypt"
 )
 
 var (
-	ErrInvalidCredentials = errors.New("Email atau password salah!")
-	ErrLockedOut          = errors.New("Akun dikunci")
-	ErrOTPExpired         = errors.New("Kode OTP sudah kedaluwarsa. Silakan login ulang.")
-	ErrOTPMaxAttempts     = errors.New("Kode OTP salah berkali-kali. Silakan login ulang.")
-	ErrOTPInvalid         = errors.New("Kode OTP salah")
-	ErrInvalidResetToken  = errors.New("Token tidak valid atau kadaluarsa")
+	ErrInvalidCredentials    = errors.New("Email atau password salah!")
+	ErrLockedOut             = errors.New("Akun dikunci")
+	ErrOTPExpired            = errors.New("Kode OTP sudah kedaluwarsa. Silakan login ulang.")
+	ErrOTPMaxAttempts        = errors.New("Kode OTP salah berkali-kali. Silakan login ulang.")
+	ErrOTPInvalid            = errors.New("Kode OTP salah")
+	ErrInvalidResetToken     = errors.New("Token tidak valid atau kadaluarsa")
+	ErrInvalidAuthResetToken = errors.New("Token reset Authenticator tidak valid atau sudah kedaluwarsa")
 )
 
 type WebAuthService struct {
-	cfg       *config.Config
-	users     repository.UserRepository
-	sessions  repository.LoginSessionRepository
-	otps      repository.LoginOTPRepository
-	resets    repository.PasswordResetRepository
-	cache     cache.Store
-	mailer    mailer.Mailer
+	cfg        *config.Config
+	users      repository.UserRepository
+	sessions   repository.LoginSessionRepository
+	otps       repository.LoginOTPRepository
+	resets     repository.PasswordResetRepository
+	totps      repository.TOTPRepository
+	totpResets repository.TOTPResetRepository
+	cache      cache.Store
+	mailer     mailer.Mailer
 }
 
 func NewWebAuthService(
@@ -63,14 +67,37 @@ func NewWebAuthService(
 	}
 }
 
+// WithTOTP enables Google Authenticator / Microsoft Authenticator (TOTP RFC 6238)
+// for login 2FA and SMTP email recovery for lost phone / forgotten authenticator.
+func (s *WebAuthService) WithTOTP(totps repository.TOTPRepository, totpResets repository.TOTPResetRepository) *WebAuthService {
+	s.totps = totps
+	s.totpResets = totpResets
+	return s
+}
+
+func (s *WebAuthService) UsesTOTP() bool {
+	return s.totps != nil
+}
+
 type LoginStep1Result struct {
 	User        *domain.User
 	OTPExpires  time.Time
 	OTPLastSent time.Time
+	OTPMode     string // "totp", "totp_setup", or "email_otp"
 }
 
-// StartLogin verifies credentials, enforces brute-force lockout, and dispatches a 6-digit email OTP
-// for all roles (1..4) matching CI4 Auth::OTP_ROLES.
+type TOTPSetupData struct {
+	QRDataURI  string `json:"qr_data_uri"`
+	ManualKey  string `json:"manual_key"`
+	RawSecret  string `json:"-"`
+	OTPAuthURI string `json:"otpauth_uri"`
+	Issuer     string `json:"issuer"`
+	Account    string `json:"account"`
+}
+
+// StartLogin verifies credentials, enforces brute-force lockout, and initiates 2FA:
+// - When TOTP is enabled (production default): uses Google/Microsoft Authenticator (NO SMTP on login).
+// - When TOTP repo is nil (legacy fallback): dispatches 6-digit email OTP.
 func (s *WebAuthService) StartLogin(ctx context.Context, email, password string) (*LoginStep1Result, string, error) {
 	email = strings.TrimSpace(email)
 	if email == "" || password == "" {
@@ -104,6 +131,33 @@ func (s *WebAuthService) StartLogin(ctx context.Context, email, password string)
 	_ = s.cache.Delete(ctx, lockKey)
 
 	now := time.Now()
+	if s.totps != nil {
+		rec, err := s.totps.FindByUserID(ctx, user.ID)
+		if err != nil {
+			return nil, "Gagal memeriksa konfigurasi Authenticator.", err
+		}
+		if rec != nil && rec.Enabled {
+			return &LoginStep1Result{
+				User:        user,
+				OTPExpires:  now.Add(domain.TOTPChallengeTTL),
+				OTPLastSent: now,
+				OTPMode:     "totp",
+			}, "", nil
+		}
+		// First login or post-recovery: ensure a pending unverified secret exists for QR pairing.
+		if rec == nil || strings.TrimSpace(rec.Secret) == "" {
+			if _, err := s.createPendingTOTPSecret(ctx, user.ID, now); err != nil {
+				return nil, "Gagal menyiapkan Authenticator.", err
+			}
+		}
+		return &LoginStep1Result{
+			User:        user,
+			OTPExpires:  now.Add(domain.TOTPSetupTTL),
+			OTPLastSent: now,
+			OTPMode:     "totp_setup",
+		}, "", nil
+	}
+
 	if err := s.IssueOTP(ctx, user, now); err != nil {
 		return nil, "Gagal memproses verifikasi OTP.", err
 	}
@@ -112,7 +166,142 @@ func (s *WebAuthService) StartLogin(ctx context.Context, email, password string)
 		User:        user,
 		OTPExpires:  now.Add(domain.OTPTTL),
 		OTPLastSent: now,
+		OTPMode:     "email_otp",
 	}, "", nil
+}
+
+func (s *WebAuthService) createPendingTOTPSecret(ctx context.Context, userID int64, now time.Time) (string, error) {
+	plain, err := totp.GenerateSecret()
+	if err != nil {
+		return "", err
+	}
+	stored, err := totp.EncryptSecret(plain, s.totpEncryptionKey())
+	if err != nil {
+		return "", err
+	}
+	if err := s.totps.Upsert(ctx, &domain.UserTOTP{
+		UserID:    userID,
+		Secret:    stored,
+		Enabled:   false,
+		UpdatedAt: now,
+	}); err != nil {
+		return "", err
+	}
+	return plain, nil
+}
+
+func (s *WebAuthService) totpEncryptionKey() string {
+	if s.cfg == nil {
+		return ""
+	}
+	return s.cfg.JWTSecret
+}
+
+// PrepareTOTPSetup builds the QR code PNG data URI and formatted manual key for first-time pairing.
+func (s *WebAuthService) PrepareTOTPSetup(ctx context.Context, user *domain.User) (*TOTPSetupData, error) {
+	if s.totps == nil || user == nil {
+		return nil, errors.New("totp not configured")
+	}
+	rec, err := s.totps.FindByUserID(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	var plain string
+	if rec == nil || strings.TrimSpace(rec.Secret) == "" {
+		plain, err = s.createPendingTOTPSecret(ctx, user.ID, time.Now())
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		plain, err = totp.DecryptSecret(rec.Secret, s.totpEncryptionKey())
+		if err != nil {
+			// If stored ciphertext cannot be decrypted (e.g. rotated JWT_SECRET) and not yet enabled, regenerate.
+			if !rec.Enabled {
+				plain, err = s.createPendingTOTPSecret(ctx, user.ID, time.Now())
+				if err != nil {
+					return nil, err
+				}
+			} else {
+				return nil, err
+			}
+		}
+	}
+	uri := totp.BuildOTPAuthURI(totp.DefaultIssuer, user.Email, plain)
+	qr, err := totp.GenerateQRDataURI(uri, 240)
+	if err != nil {
+		return nil, err
+	}
+	return &TOTPSetupData{
+		QRDataURI:  qr,
+		ManualKey:  totp.FormatSecretGrouped(plain),
+		RawSecret:  plain,
+		OTPAuthURI: uri,
+		Issuer:     totp.DefaultIssuer,
+		Account:    user.Email,
+	}, nil
+}
+
+// GetUserTOTPStatus reports whether the user currently has an active Authenticator configured.
+func (s *WebAuthService) GetUserTOTPStatus(ctx context.Context, userID int64) (*domain.UserTOTP, error) {
+	if s.totps == nil {
+		return nil, nil
+	}
+	return s.totps.FindByUserID(ctx, userID)
+}
+
+// VerifyTOTP validates a 6-digit Google/Microsoft Authenticator code, activates setup on first success,
+// prevents code replay within the same 30s time-step, and registers the login session.
+func (s *WebAuthService) VerifyTOTP(ctx context.Context, userID int64, code string, currentAttempts int, userAgent, ip string) (*VerifyOTPResult, string, error) {
+	user, err := s.users.FindByID(ctx, userID)
+	if err != nil || user == nil {
+		return nil, "Sesi verifikasi telah berakhir. Silakan login ulang.", ErrOTPExpired
+	}
+	if s.totps == nil {
+		return s.VerifyOTP(ctx, userID, code, userAgent, ip)
+	}
+	rec, err := s.totps.FindByUserID(ctx, userID)
+	if err != nil || rec == nil || strings.TrimSpace(rec.Secret) == "" {
+		return nil, "Konfigurasi Authenticator tidak ditemukan. Silakan login ulang.", ErrOTPExpired
+	}
+	plainSecret, err := totp.DecryptSecret(rec.Secret, s.totpEncryptionKey())
+	if err != nil {
+		return nil, "Konfigurasi Authenticator tidak valid. Gunakan fitur Lupa Authenticator untuk reset via email.", ErrOTPExpired
+	}
+
+	now := time.Now()
+	matchedStep, ok := totp.Verify(plainSecret, code, now, totp.DefaultSkew)
+	if ok {
+		replayKey := fmt.Sprintf("totp_used:%d:%d", userID, matchedStep)
+		if _, alreadyUsed, _ := s.cache.Get(ctx, replayKey); alreadyUsed {
+			ok = false
+		} else {
+			_ = s.cache.Set(ctx, replayKey, "1", 90*time.Second)
+		}
+	}
+
+	if !ok {
+		newAttempts := currentAttempts + 1
+		if newAttempts >= domain.OTPMaxAttempts {
+			return nil, "Kode Authenticator salah berkali-kali. Silakan login ulang.", ErrOTPMaxAttempts
+		}
+		rem := domain.OTPMaxAttempts - newAttempts
+		return &VerifyOTPResult{Remaining: rem},
+			fmt.Sprintf("Kode Authenticator salah atau sudah digunakan. Pastikan jam HP otomatis & coba kode 6 digit terbaru. Sisa percobaan: %d", rem),
+			ErrOTPInvalid
+	}
+
+	if !rec.Enabled {
+		if err := s.totps.Enable(ctx, userID, now); err != nil {
+			return nil, "Gagal mengaktifkan Authenticator. Silakan coba lagi.", err
+		}
+	}
+
+	deviceUID, err := s.sessions.Register(ctx, user.ID, ParseDeviceLabel(userAgent), ip)
+	if err != nil {
+		return nil, "Login gagal karena gangguan server. Silakan coba lagi.", err
+	}
+
+	return &VerifyOTPResult{User: user, DeviceUID: deviceUID}, "", nil
 }
 
 func (s *WebAuthService) IssueOTP(ctx context.Context, user *domain.User, now time.Time) error {
@@ -275,6 +464,130 @@ func (s *WebAuthService) ResetPassword(ctx context.Context, plainToken, newPassw
 	_ = s.cache.Delete(ctx, "web_login_attempts_"+emailHash)
 	_ = s.cache.Delete(ctx, "web_login_locked_"+emailHash)
 
+	return "", nil
+}
+
+// RequestAuthenticatorReset dispatches an SMTP email recovery link when a user lost their phone
+// or cannot access Google/Microsoft Authenticator. Always succeeds externally to avoid enumeration.
+func (s *WebAuthService) RequestAuthenticatorReset(ctx context.Context, email string) {
+	if s.totpResets == nil {
+		return
+	}
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return
+	}
+	if _, err := mail.ParseAddress(email); err != nil {
+		return
+	}
+
+	cooldownKey := "totp_reset_cooldown_" + md5Hex(strings.ToLower(email))
+	if _, ok, _ := s.cache.Get(ctx, cooldownKey); ok {
+		return
+	}
+	_ = s.cache.Set(ctx, cooldownKey, strconv.FormatInt(time.Now().Unix(), 10), domain.ResetCooldown)
+
+	user, err := s.users.FindByEmail(ctx, email)
+	if err != nil || user == nil || user.IsActive != 1 {
+		return
+	}
+
+	tokBytes := make([]byte, 32)
+	if _, err := rand.Read(tokBytes); err != nil {
+		return
+	}
+	plainToken := hex.EncodeToString(tokBytes)
+	tokenHash := sha256Hex(plainToken)
+	now := time.Now()
+
+	if err := s.totpResets.ReplaceForUser(ctx, &domain.TOTPReset{
+		UserID:    user.ID,
+		Email:     user.Email,
+		TokenHash: tokenHash,
+		ExpiredAt: now.Add(domain.TOTPResetTokenTTL),
+		CreatedAt: now,
+	}); err != nil {
+		return
+	}
+
+	link := fmt.Sprintf("%s/reset_authenticator?token=%s", s.cfg.BaseURL, plainToken)
+	body := fmt.Sprintf(
+		"<p>Kami menerima permintaan <strong>reset Authenticator (HP hilang / lupa Google atau Microsoft Authenticator)</strong> untuk akun Anda.</p>"+
+			"<p>Klik link berikut untuk mereset Authenticator dan mendaftarkan perangkat baru:</p>"+
+			"<p><a href='%s'>%s</a></p>"+
+			"<p><small>Link berlaku 30 menit. Setelah reset, seluruh perangkat yang sedang login akan otomatis di-logout demi keamanan. Abaikan email ini jika Anda tidak meminta reset.</small></p>",
+		link, link,
+	)
+	_ = s.mailer.SendHTML(user.Email, "Reset Authenticator (HP Hilang)", body)
+}
+
+func (s *WebAuthService) ValidateAuthenticatorResetToken(ctx context.Context, plainToken string) (*domain.TOTPReset, error) {
+	if s.totpResets == nil {
+		return nil, ErrInvalidAuthResetToken
+	}
+	plainToken = strings.TrimSpace(plainToken)
+	if plainToken == "" {
+		return nil, ErrInvalidAuthResetToken
+	}
+	rec, err := s.totpResets.FindValidByTokenHash(ctx, sha256Hex(plainToken), time.Now())
+	if err != nil || rec == nil {
+		return nil, ErrInvalidAuthResetToken
+	}
+	return rec, nil
+}
+
+// ResetAuthenticator verifies the SMTP recovery token and the user's password, resets their TOTP secret,
+// and revokes all active sessions (including any lost/stolen device).
+func (s *WebAuthService) ResetAuthenticator(ctx context.Context, plainToken, password string) (string, error) {
+	rec, err := s.ValidateAuthenticatorResetToken(ctx, plainToken)
+	if err != nil {
+		return ErrInvalidAuthResetToken.Error(), err
+	}
+	if strings.TrimSpace(password) == "" {
+		return "Password wajib diisi untuk konfirmasi reset Authenticator.", errors.New("empty password")
+	}
+	user, err := s.users.FindByID(ctx, rec.UserID)
+	if err != nil || user == nil || user.IsActive != 1 {
+		return "Akun tidak ditemukan atau tidak aktif.", ErrInvalidAuthResetToken
+	}
+	if bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(password)) != nil {
+		return "Password tidak sesuai. Jika lupa password juga, silakan reset password terlebih dahulu.", ErrInvalidCredentials
+	}
+
+	if s.totps != nil {
+		if err := s.totps.DeleteByUserID(ctx, user.ID); err != nil {
+			return "Gagal mereset Authenticator.", err
+		}
+	}
+	_ = s.totpResets.DeleteByID(ctx, rec.ID)
+	_ = s.sessions.DeleteAllForUser(ctx, user.ID)
+
+	emailHash := md5Hex(strings.ToLower(user.Email))
+	_ = s.cache.Delete(ctx, "web_login_attempts_"+emailHash)
+	_ = s.cache.Delete(ctx, "web_login_locked_"+emailHash)
+
+	return "", nil
+}
+
+// ResetAuthenticatorForLoggedInUser lets an authenticated user unpair their current phone (e.g. changing phones)
+// after confirming their password, so their next login pairs a new Google/Microsoft Authenticator.
+func (s *WebAuthService) ResetAuthenticatorForLoggedInUser(ctx context.Context, userID int64, currentPassword string) (string, error) {
+	user, err := s.users.FindByID(ctx, userID)
+	if err != nil || user == nil {
+		return "User tidak ditemukan.", errors.New("user not found")
+	}
+	if currentPassword == "" || bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(currentPassword)) != nil {
+		return "Password saat ini tidak sesuai.", ErrInvalidCredentials
+	}
+	if s.totps != nil {
+		if err := s.totps.DeleteByUserID(ctx, user.ID); err != nil {
+			return "Gagal mereset Authenticator.", err
+		}
+	}
+	if s.totpResets != nil {
+		_ = s.totpResets.DeleteByUserID(ctx, user.ID)
+	}
+	_ = s.sessions.DeleteAllForUser(ctx, user.ID)
 	return "", nil
 }
 

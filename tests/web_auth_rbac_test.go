@@ -23,6 +23,8 @@ import (
 	"bsip-backend/internal/router"
 	"bsip-backend/internal/service"
 	"bsip-backend/internal/session"
+	"bsip-backend/internal/totp"
+	"bsip-backend/internal/webtpl"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
@@ -235,6 +237,100 @@ type memOTPRepo struct {
 	mu   sync.Mutex
 	next int64
 	rows map[int64]*domain.LoginOTP
+}
+
+type memTOTPRepo struct {
+	mu   sync.Mutex
+	rows map[int64]*domain.UserTOTP
+}
+
+func newMemTOTPRepo() *memTOTPRepo { return &memTOTPRepo{rows: make(map[int64]*domain.UserTOTP)} }
+
+func (r *memTOTPRepo) FindByUserID(_ context.Context, userID int64) (*domain.UserTOTP, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rec, ok := r.rows[userID]
+	if !ok {
+		return nil, nil
+	}
+	cp := *rec
+	return &cp, nil
+}
+func (r *memTOTPRepo) Upsert(_ context.Context, rec *domain.UserTOTP) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := *rec
+	r.rows[rec.UserID] = &cp
+	return nil
+}
+func (r *memTOTPRepo) Enable(_ context.Context, userID int64, verifiedAt time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if rec, ok := r.rows[userID]; ok {
+		rec.Enabled = true
+		t := verifiedAt
+		rec.VerifiedAt = &t
+		rec.UpdatedAt = verifiedAt
+	}
+	return nil
+}
+func (r *memTOTPRepo) DeleteByUserID(_ context.Context, userID int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.rows, userID)
+	return nil
+}
+
+type memTOTPResetRepo struct {
+	mu   sync.Mutex
+	next int64
+	rows map[int64]*domain.TOTPReset
+}
+
+func newMemTOTPResetRepo() *memTOTPResetRepo {
+	return &memTOTPResetRepo{rows: make(map[int64]*domain.TOTPReset)}
+}
+
+func (r *memTOTPResetRepo) ReplaceForUser(_ context.Context, rec *domain.TOTPReset) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, row := range r.rows {
+		if row.UserID == rec.UserID {
+			delete(r.rows, id)
+		}
+	}
+	r.next++
+	cp := *rec
+	cp.ID = r.next
+	r.rows[cp.ID] = &cp
+	return nil
+}
+func (r *memTOTPResetRepo) FindValidByTokenHash(_ context.Context, tokenHash string, now time.Time) (*domain.TOTPReset, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, row := range r.rows {
+		if row.TokenHash == tokenHash && !row.ExpiredAt.Before(now) {
+			cp := *row
+			return &cp, nil
+		}
+	}
+	return nil, nil
+}
+func (r *memTOTPResetRepo) DeleteByID(_ context.Context, id int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.rows, id)
+	return nil
+}
+func (r *memTOTPResetRepo) DeleteByUserID(_ context.Context, userID int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, row := range r.rows {
+		if row.UserID == userID {
+			delete(r.rows, id)
+		}
+	}
+	return nil
 }
 
 func newMemOTPRepo() *memOTPRepo { return &memOTPRepo{rows: make(map[int64]*domain.LoginOTP)} }
@@ -572,5 +668,170 @@ func TestRBACParentMenuAndCheckAction(t *testing.T) {
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected Role 2 to pass parent-menu RBAC on /manage/bsu/get/42, got %d", w.Code)
+	}
+}
+
+func TestTOTPAuthenticatorLoginAndLostPhoneSMTPRecovery(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+	pwHash, _ := bcrypt.GenerateFromPassword([]byte("Secret123!"), bcrypt.DefaultCost)
+	cfg := &config.Config{BaseURL: "https://akun.bsi-patriot.id", JWTSecret: "test-jwt-secret-key-at-least-32-chars"}
+	cacheStore := cache.NewMemoryStore()
+	mailMock := mailer.NewMemoryMailer()
+	userRepo := newMemUserRepo(&domain.User{
+		ID: 11, Email: "operator@bsip.id", Password: string(pwHash), NamaLengkap: "Operator BSIP", RoleID: domain.RoleAdmin, IsActive: 1,
+	})
+	sessRepo := newMemLoginSessRepo()
+	otpRepo := newMemOTPRepo()
+	resetRepo := newMemResetRepo()
+	totpRepo := newMemTOTPRepo()
+	totpResetRepo := newMemTOTPResetRepo()
+	rbacRepo := &memRBACRepo{subMenuCount: 1}
+	sessMgr := session.NewManager(cacheStore, false)
+	tpl, err := webtpl.NewRenderer()
+	if err != nil {
+		t.Fatalf("renderer init: %v", err)
+	}
+
+	webAuthSvc := service.NewWebAuthService(cfg, userRepo, sessRepo, otpRepo, resetRepo, cacheStore, mailMock).
+		WithTOTP(totpRepo, totpResetRepo)
+
+	r := router.New(router.Dependencies{
+		Cfg:           cfg,
+		SessMgr:       sessMgr,
+		LoginSessions: sessRepo,
+		RBACRepo:      rbacRepo,
+		WebRenderer:   tpl,
+		WebAuth:       webHandler.NewAuthHandler(webAuthSvc, sessMgr, userRepo, sessRepo),
+		WebProfile:    webHandler.NewProfileHandler(userRepo, rbacRepo, sessRepo, sessMgr, nil).WithWebAuthService(webAuthSvc),
+	})
+
+	// Step 0: Acquire CSRF cookie
+	w0 := httptest.NewRecorder()
+	r.ServeHTTP(w0, httptest.NewRequest(http.MethodGet, "/login", nil))
+	var csrfCookie *http.Cookie
+	for _, ck := range w0.Result().Cookies() {
+		if ck.Name == middleware.CSRFCookieName {
+			csrfCookie = ck
+		}
+	}
+	if csrfCookie == nil {
+		t.Fatal("missing CSRF cookie")
+	}
+
+	// Step 1: First login with email + password -> redirects to /login/otp WITHOUT sending SMTP email
+	form1 := url.Values{"email": {"operator@bsip.id"}, "password": {"Secret123!"}, middleware.CSRFFormField: {csrfCookie.Value}}
+	req1 := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form1.Encode()))
+	req1.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req1.AddCookie(csrfCookie)
+	w1 := httptest.NewRecorder()
+	r.ServeHTTP(w1, req1)
+	if w1.Code != http.StatusFound || w1.Header().Get("Location") != "/login/otp" {
+		t.Fatalf("expected 302 -> /login/otp, got %d -> %s", w1.Code, w1.Header().Get("Location"))
+	}
+	if _, sent := mailMock.Last(); sent {
+		t.Fatal("expected ZERO SMTP emails during TOTP login")
+	}
+
+	// Step 2: GET /login/otp renders Google/Microsoft Authenticator QR code setup
+	reqSetup := httptest.NewRequest(http.MethodGet, "/login/otp", nil)
+	reqSetup.Header.Set("Accept", "text/html")
+	reqSetup.AddCookie(csrfCookie)
+	for _, ck := range w1.Result().Cookies() {
+		reqSetup.AddCookie(ck)
+	}
+	wSetup := httptest.NewRecorder()
+	r.ServeHTTP(wSetup, reqSetup)
+	bodySetup := wSetup.Body.String()
+	if wSetup.Code != http.StatusOK ||
+		!strings.Contains(bodySetup, "Google Authenticator") ||
+		!strings.Contains(bodySetup, "Microsoft Authenticator") ||
+		!strings.Contains(bodySetup, "data:image/png;base64,") {
+		t.Fatalf("expected TOTP setup page with QR data URI, got code=%d", wSetup.Code)
+	}
+
+	// Decrypt stored secret to compute genuine RFC 6238 6-digit code
+	rec, _ := totpRepo.FindByUserID(ctx, 11)
+	if rec == nil || rec.Enabled {
+		t.Fatalf("expected pending unverified TOTP record, got %+v", rec)
+	}
+	plainSecret, err := totp.DecryptSecret(rec.Secret, cfg.JWTSecret)
+	if err != nil {
+		t.Fatalf("decrypt secret: %v", err)
+	}
+	code, err := totp.CodeAt(plainSecret, time.Now())
+	if err != nil {
+		t.Fatalf("generate totp code: %v", err)
+	}
+
+	// Step 3: POST /login/otp activates TOTP and completes login -> /dashboard
+	form2 := url.Values{"otp": {code}, middleware.CSRFFormField: {csrfCookie.Value}}
+	req2 := httptest.NewRequest(http.MethodPost, "/login/otp", strings.NewReader(form2.Encode()))
+	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req2.AddCookie(csrfCookie)
+	for _, ck := range w1.Result().Cookies() {
+		req2.AddCookie(ck)
+	}
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusFound || w2.Header().Get("Location") != "/dashboard" {
+		t.Fatalf("expected 302 -> /dashboard after TOTP activation, got %d -> %s", w2.Code, w2.Header().Get("Location"))
+	}
+	recAfter, _ := totpRepo.FindByUserID(ctx, 11)
+	if recAfter == nil || !recAfter.Enabled {
+		t.Fatalf("expected TOTP to be enabled after verification, got %+v", recAfter)
+	}
+	devsBefore, _ := sessRepo.ListForUser(ctx, 11)
+	if len(devsBefore) != 1 {
+		t.Fatalf("expected 1 active device session, got %d", len(devsBefore))
+	}
+
+	// Step 4: Lost phone / Forgot Authenticator -> sends recovery email via SMTP!
+	reqForgot := httptest.NewRequest(http.MethodPost, "/forgot_authenticator",
+		strings.NewReader(url.Values{"email": {"operator@bsip.id"}, middleware.CSRFFormField: {csrfCookie.Value}}.Encode()))
+	reqForgot.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqForgot.AddCookie(csrfCookie)
+	wForgot := httptest.NewRecorder()
+	r.ServeHTTP(wForgot, reqForgot)
+	if wForgot.Code != http.StatusFound || wForgot.Header().Get("Location") != "/login" {
+		t.Fatalf("expected 302 -> /login after forgot_authenticator, got %d -> %s", wForgot.Code, wForgot.Header().Get("Location"))
+	}
+	msg, ok := mailMock.Last()
+	if !ok || !strings.Contains(msg.Body, "/reset_authenticator?token=") {
+		t.Fatalf("expected SMTP authenticator recovery email, got ok=%v body=%q", ok, msg.Body)
+	}
+	tokRe := regexp.MustCompile(`reset_authenticator\?token=([a-f0-9]{64})`)
+	m := tokRe.FindStringSubmatch(msg.Body)
+	if len(m) < 2 {
+		t.Fatalf("could not extract reset_authenticator token from SMTP email: %s", msg.Body)
+	}
+	recoveryToken := m[1]
+
+	// Step 5: Wrong password on POST /reset_authenticator -> rejected, TOTP stays active
+	reqBadReset := httptest.NewRequest(http.MethodPost, "/reset_authenticator",
+		strings.NewReader(url.Values{"token": {recoveryToken}, "password": {"WrongPass"}, middleware.CSRFFormField: {csrfCookie.Value}}.Encode()))
+	reqBadReset.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqBadReset.AddCookie(csrfCookie)
+	wBadReset := httptest.NewRecorder()
+	r.ServeHTTP(wBadReset, reqBadReset)
+	if wBadReset.Code != http.StatusFound || !strings.HasPrefix(wBadReset.Header().Get("Location"), "/reset_authenticator?token=") {
+		t.Fatalf("expected redirect back to reset_authenticator on wrong password, got %d -> %s", wBadReset.Code, wBadReset.Header().Get("Location"))
+	}
+
+	// Step 6: Correct password on POST /reset_authenticator -> clears TOTP & revokes all devices!
+	reqGoodReset := httptest.NewRequest(http.MethodPost, "/reset_authenticator",
+		strings.NewReader(url.Values{"token": {recoveryToken}, "password": {"Secret123!"}, middleware.CSRFFormField: {csrfCookie.Value}}.Encode()))
+	reqGoodReset.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqGoodReset.AddCookie(csrfCookie)
+	wGoodReset := httptest.NewRecorder()
+	r.ServeHTTP(wGoodReset, reqGoodReset)
+	if wGoodReset.Code != http.StatusFound || wGoodReset.Header().Get("Location") != "/login" {
+		t.Fatalf("expected 302 -> /login after valid reset_authenticator, got %d -> %s", wGoodReset.Code, wGoodReset.Header().Get("Location"))
+	}
+	if recCleared, _ := totpRepo.FindByUserID(ctx, 11); recCleared != nil {
+		t.Fatalf("expected TOTP record cleared after reset, got %+v", recCleared)
+	}
+	if !sessRepo.IsRevoked(ctx, devsBefore[0].SessionID) {
+		t.Fatal("expected all active device sessions to be revoked after lost-phone authenticator reset")
 	}
 }

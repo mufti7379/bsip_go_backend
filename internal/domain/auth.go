@@ -18,6 +18,10 @@ const (
 	OTPMaxAttempts    = 5
 	OTPResendCooldown = 60 * time.Second
 
+	TOTPChallengeTTL  = 10 * time.Minute
+	TOTPSetupTTL      = 15 * time.Minute
+	TOTPResetTokenTTL = 30 * time.Minute
+
 	MaxDevices    = 3
 	TouchInterval = 60 * time.Second
 	SessionTTL    = 7200 * time.Second
@@ -64,6 +68,23 @@ type PasswordReset struct {
 	Email     string    `json:"email"`
 	TokenHash string    `json:"-"`
 	ExpiredAt time.Time `json:"expired_at"`
+}
+
+type UserTOTP struct {
+	UserID     int64      `json:"user_id"`
+	Secret     string     `json:"-"`
+	Enabled    bool       `json:"enabled"`
+	VerifiedAt *time.Time `json:"verified_at,omitempty"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+type TOTPReset struct {
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"user_id"`
+	Email     string    `json:"email"`
+	TokenHash string    `json:"-"`
+	ExpiredAt time.Time `json:"expired_at"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type Role struct {
@@ -125,10 +146,12 @@ type WebSessionData struct {
 	Foto        string `json:"foto,omitempty"`
 	DeviceUID   string `json:"device_uid,omitempty"`
 
-	// 2FA OTP pending challenge state
-	OTPPendingUserID  int64 `json:"otp_pending_user_id,omitempty"`
-	OTPPendingExpires int64 `json:"otp_pending_expires,omitempty"`
-	OTPLastSent       int64 `json:"otp_last_sent,omitempty"`
+	// 2FA Authenticator (TOTP) pending challenge state
+	OTPPendingUserID  int64  `json:"otp_pending_user_id,omitempty"`
+	OTPPendingExpires int64  `json:"otp_pending_expires,omitempty"`
+	OTPLastSent       int64  `json:"otp_last_sent,omitempty"`
+	OTPMode           string `json:"otp_mode,omitempty"` // "totp" or "totp_setup"
+	OTPAttempts       int    `json:"otp_attempts,omitempty"`
 
 	// Flash messages
 	FlashError   string `json:"flash_error,omitempty"`
