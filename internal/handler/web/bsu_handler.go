@@ -153,8 +153,10 @@ func (h *BSUHandler) Save(c *gin.Context) {
 	})
 	if err != nil {
 		sess.FlashError = msg
+		sess.FlashMessage = ""
 	} else {
 		sess.FlashMessage = msg
+		sess.FlashError = ""
 	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/bsu")
@@ -271,6 +273,7 @@ func (h *BSUHandler) BulkStatus(c *gin.Context) {
 		return
 	}
 	sess.FlashMessage = msg
+	sess.FlashError = ""
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/bsu")
 }

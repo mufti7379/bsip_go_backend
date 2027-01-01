@@ -12,8 +12,10 @@ import (
 )
 
 const (
-	WebSessionIDCtxKey   = "web_session_id"
-	WebSessionDataCtxKey = "web_session_data"
+	WebSessionIDCtxKey    = "web_session_id"
+	WebSessionDataCtxKey  = "web_session_data"
+	WebPrevFlashErrCtxKey = "web_prev_flash_err"
+	WebPrevFlashMsgCtxKey = "web_prev_flash_msg"
 )
 
 // RequireWebAuth mirrors App\Filters\AuthFilter:
@@ -61,6 +63,8 @@ func RequireWebAuth(sessMgr *session.Manager, loginSessions repository.LoginSess
 
 		c.Set(WebSessionIDCtxKey, sid)
 		c.Set(WebSessionDataCtxKey, data)
+		c.Set(WebPrevFlashErrCtxKey, data.FlashError)
+		c.Set(WebPrevFlashMsgCtxKey, data.FlashMessage)
 		c.Set("enduser.id", data.Email)
 		c.Next()
 	}

@@ -326,6 +326,7 @@
 .db-empty { padding: 24px 0; text-align: center; font-size: 13px; color: var(--db-muted); }
 
 /* ---------- Tabel aktivitas ---------- */
+.db-table-card { height: auto; margin-bottom: 12px; }
 .db-table-card .dataTables_wrapper .row { --bs-gutter-x: 0; }
 .db-table-card table.dataTable { width: 100% !important; margin-top: 8px !important; }
 .db-table-card thead th {

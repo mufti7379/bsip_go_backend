@@ -9,10 +9,10 @@
     min-height: 100vh;
 }
 
-/* Optional biar konten kebaca */
+/* Optional biar konten kebaca + ruang bawah cukup untuk footer (height 60px) */
 .page-content {
     background: rgba(255, 255, 255, 0.92);
-    padding: 20px;
+    padding: 24px 20px 84px 20px;
     border-radius: 12px;
 }
 
@@ -22,9 +22,14 @@
     /* Sesuaikan dengan tinggi navbar Anda */
 }
 
-/* 2. Beri nafas pada konten dalam */
+/* 2. Beri nafas pada konten dalam (tetap jaga padding-bottom agar tidak tertimpa .footer) */
 .page-content {
     padding-top: 24px !important;
+    padding-bottom: 84px;
+}
+
+.footer {
+    z-index: 10;
 }
 
 /* 3. Membuat Sidebar yang Aktif berwarna Putih */

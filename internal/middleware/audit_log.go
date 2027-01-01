@@ -107,8 +107,15 @@ func AuditLog(repo repository.AuditLogRepository) gin.HandlerFunc {
 		var userName, userEmail, flashMsg string
 
 		if _, sess := GetWebSession(c); sess != nil && (sess.UserID > 0 || sess.Email != "") {
-			// Skip failed web form mutations that redirected back with a FlashError
-			if strings.TrimSpace(sess.FlashError) != "" {
+			prevErr, _ := c.Get(WebPrevFlashErrCtxKey)
+			prevMsg, _ := c.Get(WebPrevFlashMsgCtxKey)
+			prevErrStr, _ := prevErr.(string)
+			prevMsgStr, _ := prevMsg.(string)
+
+			curErr := strings.TrimSpace(sess.FlashError)
+			curMsg := strings.TrimSpace(sess.FlashMessage)
+			// Skip failed web form mutations that set a new FlashError during this request
+			if curErr != "" && curErr != strings.TrimSpace(prevErrStr) {
 				return
 			}
 			actorType = "web"
@@ -116,7 +123,9 @@ func AuditLog(repo repository.AuditLogRepository) gin.HandlerFunc {
 			roleID = sess.RoleID
 			userName = sess.NamaLengkap
 			userEmail = sess.Email
-			flashMsg = strings.TrimSpace(sess.FlashMessage)
+			if curMsg != "" && curMsg != strings.TrimSpace(prevMsgStr) {
+				flashMsg = curMsg
+			}
 		} else if bsuID, bsuName, bsuEmail, ok := GetAuthBSUIdentity(c); ok {
 			actorType = "mobile"
 			userID = bsuID
