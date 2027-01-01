@@ -157,6 +157,10 @@ func BuildTemplateBSU(kecamatanList []string, kelurahanByKec map[string][]string
 		_ = f.AddDataValidation("Template BSU", dvKel)
 	}
 
+	// Format kolom Jam Buka (H) & Jam Tutup (I) sebagai Text (@) agar Excel tidak mengubah "08:00" menjadi desimal
+	textStyle, _ := f.NewStyle(&excelize.Style{NumFmt: 49})
+	_ = f.SetCellStyle("Template BSU", "H2", "I200", textStyle)
+
 	f.SetActiveSheet(0)
 	return fileToBytes(f)
 }
@@ -240,6 +244,10 @@ func BuildTemplateUser(roles []domain.Role) ([]byte, error) {
 		_ = f.SetCellValue("REF_ROLE", fmt.Sprintf("A%d", i+2), r.ID)
 		_ = f.SetCellValue("REF_ROLE", fmt.Sprintf("B%d", i+2), r.Role)
 	}
+	// Format kolom temp_password_expired_at (H2:H200) sebagai Text (@) agar Excel tidak mengubah format tanggal/jam
+	expTextStyle, _ := f.NewStyle(&excelize.Style{NumFmt: 49})
+	_ = f.SetCellStyle("Data User", "H2", "H200", expTextStyle)
+
 	f.SetActiveSheet(0)
 	return fileToBytes(f)
 }
@@ -284,6 +292,10 @@ func BuildTemplatePenyetoran(d PenyetoranTemplateData) ([]byte, error) {
 	for _, col := range []string{"C", "F", "L"} {
 		_ = f.SetCellStyle("Data Setoran", col+"2", col+"200", autoIDStyle)
 	}
+
+	// Kolom Tanggal (G2:G200) dipaksa format Text (@ / NumFmt 49) agar Excel tidak otomatis mengubah "2026-12-01" menjadi "01/12/2026"
+	dateTextStyle, _ := f.NewStyle(&excelize.Style{NumFmt: 49})
+	_ = f.SetCellStyle("Data Setoran", "G2", "G200", dateTextStyle)
 
 	// Sheet 2: REF_LAPAK
 	_, _ = f.NewSheet("REF_LAPAK")

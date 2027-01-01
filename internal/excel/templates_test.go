@@ -33,6 +33,15 @@ func TestBuildTemplatePenyetoranAndBSUDropdowns(t *testing.T) {
 	if len(f.GetSheetList()) != 9 {
 		t.Fatalf("expected 9 sheets, got %d: %v", len(f.GetSheetList()), f.GetSheetList())
 	}
+	// Verify Column G (G2..G200) uses Text format (@ / NumFmt 49) so Excel does not rewrite YYYY-MM-DD to dd/mm/yyyy
+	styleID, err := f.GetCellStyle("Data Setoran", "G2")
+	if err != nil {
+		t.Fatalf("GetCellStyle G2: %v", err)
+	}
+	st, err := f.GetStyle(styleID)
+	if err != nil || st == nil || st.NumFmt != 49 {
+		t.Fatalf("expected G2 NumFmt=49 (Text @), got %+v (err=%v)", st, err)
+	}
 	for _, cell := range []string{"C2", "F2", "L2"} {
 		formula, err := f.GetCellFormula("Data Setoran", cell)
 		if err != nil || !strings.Contains(formula, "VLOOKUP") {
@@ -83,5 +92,19 @@ func TestBuildTemplatePenyetoranAndBSUDropdowns(t *testing.T) {
 	}
 	if !hasKec || !hasKel {
 		t.Fatalf("Template BSU missing dropdowns: hasKec=%v hasKel=%v", hasKec, hasKel)
+	}
+
+	// Verify ParseExcelDate accepts YYYY-MM-DD, dd/mm/yyyy, single-digit dates, and Excel serial numbers
+	for rawIn, wantOut := range map[string]string{
+		"2026-12-01": "2026-12-01",
+		"01/12/2026": "2026-12-01",
+		"01-12-2026": "2026-12-01",
+		"2026-1-5":   "2026-01-05",
+		"46357":      "2026-12-01",
+	} {
+		got, ok := ParseExcelDate(rawIn)
+		if !ok || got != wantOut {
+			t.Fatalf("ParseExcelDate(%q) = (%q, %v), want (%q, true)", rawIn, got, ok, wantOut)
+		}
 	}
 }
