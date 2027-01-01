@@ -2,8 +2,10 @@ package api
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"bsip-backend/internal/middleware"
 	"bsip-backend/internal/service"
@@ -35,6 +37,7 @@ func (h *HargaHandler) Index(c *gin.Context) {
 		case errors.Is(err, service.ErrHargaForbidden):
 			c.JSON(http.StatusForbidden, gin.H{"status": 403, "error": 403, "messages": gin.H{"error": msg}, "message": msg})
 		default:
+			slog.Error("api harga get failed", "bsu_id", authBsuID, "error", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"status": 500, "message": msg})
 		}
 		return
@@ -61,11 +64,12 @@ func parseFlexInt64(v any) (int64, bool) {
 	case int:
 		return int64(x), true
 	case string:
-		n, err := strconv.ParseInt(x, 10, 64)
+		s := strings.TrimSpace(x)
+		n, err := strconv.ParseInt(s, 10, 64)
 		if err == nil {
 			return n, true
 		}
-		f, err := strconv.ParseFloat(x, 64)
+		f, err := strconv.ParseFloat(s, 64)
 		if err == nil {
 			return int64(f), true
 		}
@@ -110,6 +114,7 @@ func (h *HargaHandler) Create(c *gin.Context) {
 		case errors.Is(err, service.ErrHargaForbidden):
 			c.JSON(http.StatusForbidden, gin.H{"status": 403, "error": 403, "messages": gin.H{"error": msg}, "message": msg})
 		default:
+			slog.Error("api harga save failed", "bsu_id", authBsuID, "items", len(prices), "error", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"status": 500, "message": "Terjadi kesalahan internal."})
 		}
 		return

@@ -20,6 +20,7 @@ import (
 	"bsip-backend/internal/service"
 	"bsip-backend/internal/storage"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/gin-gonic/gin"
 )
 
@@ -275,5 +276,42 @@ func TestHargaAndLaporanFlutterContract(t *testing.T) {
 	if wPdf.Code != http.StatusOK || !strings.HasPrefix(wPdf.Body.String(), "%PDF-") {
 		t.Fatalf("expected valid PDF binary, got code=%d ct=%s prefix=%q",
 			wPdf.Code, wPdf.Header().Get("Content-Type"), wPdf.Body.String()[:min(10, wPdf.Body.Len())])
+	}
+}
+
+func TestMySQLHargaRepoBatchedUpsert(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock init: %v", err)
+	}
+	defer sqlDB.Close()
+
+	repo := repository.NewMySQLHargaRepo(sqlDB)
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT id, nama_sampah FROM m_produk").WillReturnRows(
+		sqlmock.NewRows([]string{"id", "nama_sampah"}).
+			AddRow(5, "Sisa Makanan").
+			AddRow(21, "HDPE").
+			AddRow(23, "Kardus"),
+	)
+	mock.ExpectQuery("SELECT id_produk, DATE_FORMAT\\(berlaku_dari").WillReturnRows(
+		sqlmock.NewRows([]string{"id_produk", "tgl"}).
+			AddRow(5, "2027-01-01"), // Sisa Makanan already exists today -> UPDATE; HDPE & Kardus -> batch INSERT
+	)
+	mock.ExpectExec("UPDATE m_harga SET harga = CASE id_produk").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO m_harga").WillReturnResult(sqlmock.NewResult(1, 2))
+	mock.ExpectCommit()
+
+	err = repo.UpsertTodayPrices(context.Background(), 10, "2027-01-01", map[string]int{
+		"Sisa Makanan": 750,
+		"Hdpe":         3500, // lowercase/mixed case matches "HDPE"
+		"Kardus":       2000,
+		"Unknown Item": 9999, // ignored cleanly
+	})
+	if err != nil {
+		t.Fatalf("UpsertTodayPrices batched failed: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet sqlmock expectations: %v", err)
 	}
 }

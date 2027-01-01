@@ -128,19 +128,24 @@ func (s *LaporanService) Create(ctx context.Context, authBsuID int64, rawJSON st
 	if err != nil {
 		return 0, "Gagal memuat tarif BSU.", err
 	}
+	hargaByNorm := make(map[string]int, len(hargaLookup))
+	for k, v := range hargaLookup {
+		hargaByNorm[strings.ToLower(strings.TrimSpace(k))] = v
+	}
 	allProduk, err := s.repo.ListAllProduk(ctx)
 	if err != nil {
 		return 0, "Gagal memuat katalog produk.", err
 	}
 	produkByName := make(map[string]domain.Produk, len(allProduk))
 	for _, pr := range allProduk {
-		produkByName[pr.NamaSampah] = pr
+		produkByName[strings.ToLower(strings.TrimSpace(pr.NamaSampah))] = pr
 	}
 
 	var details []domain.PenimbanganDetailItem
 
 	for namaSampah, info := range p.Organik {
-		pr, ok := produkByName[namaSampah]
+		normKey := strings.ToLower(strings.TrimSpace(namaSampah))
+		pr, ok := produkByName[normKey]
 		if !ok {
 			continue
 		}
@@ -148,7 +153,7 @@ func (s *LaporanService) Create(ctx context.Context, authBsuID int64, rawJSON st
 		if !ok || berat < 0 {
 			return 0, "Berat sampah tidak boleh bernilai negatif.", ErrLaporanValidation
 		}
-		harga := hargaLookup[namaSampah]
+		harga := hargaByNorm[normKey]
 		details = append(details, domain.PenimbanganDetailItem{
 			IDProduk:      pr.ID,
 			Berat:         berat,
@@ -159,7 +164,8 @@ func (s *LaporanService) Create(ctx context.Context, authBsuID int64, rawJSON st
 
 	for _, items := range p.Anorganik {
 		for namaSampah, info := range items {
-			pr, ok := produkByName[namaSampah]
+			normKey := strings.ToLower(strings.TrimSpace(namaSampah))
+			pr, ok := produkByName[normKey]
 			if !ok {
 				continue
 			}
@@ -167,7 +173,7 @@ func (s *LaporanService) Create(ctx context.Context, authBsuID int64, rawJSON st
 			if !ok || berat < 0 {
 				return 0, "Berat sampah tidak boleh bernilai negatif.", ErrLaporanValidation
 			}
-			harga := hargaLookup[namaSampah]
+			harga := hargaByNorm[normKey]
 			details = append(details, domain.PenimbanganDetailItem{
 				IDProduk:      pr.ID,
 				Berat:         berat,

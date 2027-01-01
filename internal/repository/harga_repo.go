@@ -3,7 +3,8 @@ package repository
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -95,45 +96,136 @@ func (r *MySQLHargaRepo) GetEffectivePricesWithFallback(ctx context.Context, bsu
 }
 
 func (r *MySQLHargaRepo) UpsertTodayPrices(ctx context.Context, bsuID int64, today string, prices map[string]int) error {
+	if len(prices) == 0 {
+		return nil
+	}
+
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	now := time.Now()
+	// 1. Load all product names -> IDs in ONE query (eliminates N per-item SELECTs).
+	prodRows, err := tx.QueryContext(ctx, `SELECT id, nama_sampah FROM m_produk`)
+	if err != nil {
+		return err
+	}
+	prodByNorm := make(map[string]int64, 128)
+	for prodRows.Next() {
+		var id int64
+		var nama string
+		if err := prodRows.Scan(&id, &nama); err != nil {
+			prodRows.Close()
+			return err
+		}
+		prodByNorm[strings.ToLower(strings.TrimSpace(nama))] = id
+	}
+	if err := prodRows.Err(); err != nil {
+		prodRows.Close()
+		return err
+	}
+	prodRows.Close()
+
+	// Map submitted product names -> canonical produkID -> price.
+	priceByProd := make(map[int64]int, len(prices))
 	for namaSampah, harga := range prices {
-		var produkID int64
-		err := tx.QueryRowContext(ctx,
-			`SELECT id FROM m_produk WHERE LOWER(TRIM(nama_sampah)) = LOWER(TRIM(?)) LIMIT 1`,
-			namaSampah).Scan(&produkID)
-		if errors.Is(err, sql.ErrNoRows) {
+		pid, ok := prodByNorm[strings.ToLower(strings.TrimSpace(namaSampah))]
+		if !ok {
 			continue
 		}
-		if err != nil {
+		priceByProd[pid] = harga
+	}
+	if len(priceByProd) == 0 {
+		return tx.Commit()
+	}
+
+	// 2. Load existing today & future rows for this BSU in ONE query.
+	existRows, err := tx.QueryContext(ctx,
+		`SELECT id_produk, DATE_FORMAT(berlaku_dari, '%Y-%m-%d') FROM m_harga WHERE id_bsu = ? AND berlaku_dari >= ?`,
+		bsuID, today)
+	if err != nil {
+		return err
+	}
+	hasToday := make(map[int64]bool, len(priceByProd))
+	hasTodayOrFuture := make(map[int64]bool, len(priceByProd))
+	for existRows.Next() {
+		var pid int64
+		var tgl string
+		if err := existRows.Scan(&pid, &tgl); err != nil {
+			existRows.Close()
 			return err
 		}
+		if _, wanted := priceByProd[pid]; !wanted {
+			continue
+		}
+		hasTodayOrFuture[pid] = true
+		if tgl == today {
+			hasToday[pid] = true
+		}
+	}
+	if err := existRows.Err(); err != nil {
+		existRows.Close()
+		return err
+	}
+	existRows.Close()
 
-		// Update ALL rows matching today (handles legacy duplicate rows with no unique key).
-		updRes, err := tx.ExecContext(ctx,
-			`UPDATE m_harga SET harga = ?, created_at = ? WHERE id_bsu = ? AND id_produk = ? AND berlaku_dari = ?`,
-			harga, now, bsuID, produkID, today)
-		if err != nil {
+	// Deterministic product ID order for clean SQL & tests.
+	prodIDs := make([]int64, 0, len(priceByProd))
+	for pid := range priceByProd {
+		prodIDs = append(prodIDs, pid)
+	}
+	sort.Slice(prodIDs, func(i, j int) bool { return prodIDs[i] < prodIDs[j] })
+
+	now := time.Now()
+
+	// 3. Batch-UPDATE all existing today and stale future-dated rows in ONE query.
+	var updIDs []int64
+	for _, pid := range prodIDs {
+		if hasTodayOrFuture[pid] {
+			updIDs = append(updIDs, pid)
+		}
+	}
+	if len(updIDs) > 0 {
+		var caseParts strings.Builder
+		var inPh []string
+		args := make([]any, 0, len(updIDs)*3+3)
+		for _, pid := range updIDs {
+			caseParts.WriteString(" WHEN ? THEN ?")
+			args = append(args, pid, priceByProd[pid])
+		}
+		args = append(args, now, bsuID, today)
+		for _, pid := range updIDs {
+			inPh = append(inPh, "?")
+			args = append(args, pid)
+		}
+		query := "UPDATE m_harga SET harga = CASE id_produk" + caseParts.String() +
+			" END, created_at = ? WHERE id_bsu = ? AND berlaku_dari >= ? AND id_produk IN (" +
+			strings.Join(inPh, ",") + ")"
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 			return err
 		}
-		affected, _ := updRes.RowsAffected()
-		if affected == 0 {
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO m_harga (id_bsu, id_produk, harga, berlaku_dari, created_at) VALUES (?, ?, ?, ?, ?)`,
-				bsuID, produkID, harga, today, now); err != nil {
-				return err
-			}
-		}
+	}
 
-		// Keep any stale future-dated rows (e.g. from server clock drift) aligned with the latest update.
-		_, _ = tx.ExecContext(ctx,
-			`UPDATE m_harga SET harga = ?, created_at = ? WHERE id_bsu = ? AND id_produk = ? AND berlaku_dari > ?`,
-			harga, now, bsuID, produkID, today)
+	// 4. Batch-INSERT all products missing a row for today in ONE multi-row INSERT.
+	var insIDs []int64
+	for _, pid := range prodIDs {
+		if !hasToday[pid] {
+			insIDs = append(insIDs, pid)
+		}
+	}
+	if len(insIDs) > 0 {
+		valPh := make([]string, 0, len(insIDs))
+		args := make([]any, 0, len(insIDs)*5)
+		for _, pid := range insIDs {
+			valPh = append(valPh, "(?, ?, ?, ?, ?)")
+			args = append(args, bsuID, pid, priceByProd[pid], today, now)
+		}
+		query := "INSERT INTO m_harga (id_bsu, id_produk, harga, berlaku_dari, created_at) VALUES " +
+			strings.Join(valPh, ",")
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return err
+		}
 	}
 
 	return tx.Commit()
