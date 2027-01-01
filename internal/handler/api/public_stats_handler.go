@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"bsip-backend/internal/cache"
@@ -41,18 +43,37 @@ func (h *PublicStatsHandler) Stats(c *gin.Context) {
 	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
 	c.Header("Pragma", "no-cache")
 
+	tahun := 0
+	if rawY := strings.TrimSpace(c.Query("tahun")); rawY != "" {
+		if parsed, err := strconv.Atoi(rawY); err == nil && parsed >= 2000 && parsed <= 2100 {
+			tahun = parsed
+		}
+	}
+	cacheKey := cache.PublicStatsCacheKey(ctx, h.cache, tahun)
+
 	forceRefresh := c.Query("refresh") == "1"
 	if !forceRefresh && h.cache != nil {
-		if raw, ok, err := h.cache.Get(ctx, cache.KeyPublicStatsLanding); err == nil && ok && raw != "" && json.Valid([]byte(raw)) {
+		if raw, ok, err := h.cache.Get(ctx, cacheKey); err == nil && ok && raw != "" && json.Valid([]byte(raw)) {
 			c.Data(http.StatusOK, "application/json; charset=utf-8", []byte(raw))
 			return
 		}
 	}
 
-	data, err := h.statsRepo.ComputePublicStats(ctx)
+	var (
+		data *repository.PublicStatsResponse
+		err  error
+	)
+	if q, ok := h.statsRepo.(repository.PublicStatsYearQuerier); ok {
+		data, err = q.ComputePublicStatsForYear(ctx, tahun)
+	} else {
+		data, err = h.statsRepo.ComputePublicStats(ctx)
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal memuat statistik publik."})
 		return
+	}
+	if data.DaftarTahun == nil {
+		data.DaftarTahun = []int{}
 	}
 	if data.ReduksiSampahPerTahun == nil {
 		data.ReduksiSampahPerTahun = []repository.PublicReduksiTahunan{}
@@ -60,13 +81,19 @@ func (h *PublicStatsHandler) Stats(c *gin.Context) {
 	if data.PemilahanSampah.Kategori == nil {
 		data.PemilahanSampah.Kategori = []repository.PublicPemilahanItem{}
 	}
+	if data.PemilahanSampahPerTahun == nil {
+		data.PemilahanSampahPerTahun = map[string]repository.PublicPemilahanSampah{}
+	}
 	if data.BSUAktifBulanan == nil {
 		data.BSUAktifBulanan = []repository.PublicBSUAktifBulanan{}
+	}
+	if data.BSUAktifBulananPerTahun == nil {
+		data.BSUAktifBulananPerTahun = map[string][]repository.PublicBSUAktifBulanan{}
 	}
 
 	if b, err := json.Marshal(data); err == nil {
 		if h.cache != nil {
-			_ = h.cache.Set(ctx, cache.KeyPublicStatsLanding, string(b), publicCacheTTL)
+			_ = h.cache.Set(ctx, cacheKey, string(b), publicCacheTTL)
 		}
 		c.Data(http.StatusOK, "application/json; charset=utf-8", b)
 		return

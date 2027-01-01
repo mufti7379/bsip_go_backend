@@ -127,7 +127,26 @@ func (m *MemoryStore) Ping(_ context.Context) error {
 const (
 	KeyPublicStatsLanding = "go:public_stats_landing"
 	KeyPublicBSUMap       = "go:public_bsu_map"
+	keyPublicLandingEpoch = "go:public_landing_epoch"
 )
+
+// PublicStatsCacheKey returns a cache key scoped by invalidation epoch and optional year
+// so InvalidatePublicLanding invalidates both default and ?tahun=YYYY responses in O(1).
+func PublicStatsCacheKey(ctx context.Context, store Store, tahun int) string {
+	epoch := "0"
+	if store != nil {
+		if v, ok, err := store.Get(ctx, keyPublicLandingEpoch); err == nil && ok && v != "" {
+			epoch = v
+		}
+	}
+	if tahun > 0 {
+		return fmt.Sprintf("%s:%s:%d", KeyPublicStatsLanding, epoch, tahun)
+	}
+	if epoch == "0" {
+		return KeyPublicStatsLanding
+	}
+	return fmt.Sprintf("%s:%s", KeyPublicStatsLanding, epoch)
+}
 
 // InvalidatePublicLanding clears cached landing-page stats, map points, and
 // dashboard aggregates so external consumers (bsi-patriot.id) immediately
@@ -136,6 +155,7 @@ func InvalidatePublicLanding(ctx context.Context, store Store) {
 	if store == nil {
 		return
 	}
+	_ = store.Set(ctx, keyPublicLandingEpoch, fmt.Sprintf("%d", time.Now().UnixNano()), 24*time.Hour)
 	todayKey := time.Now().Format("2006-01-02")
 	keys := []string{
 		KeyPublicStatsLanding,

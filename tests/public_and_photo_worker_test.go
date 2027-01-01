@@ -24,6 +24,7 @@ import (
 	"bsip-backend/internal/storage"
 	"bsip-backend/internal/worker"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/gin-gonic/gin"
 )
 
@@ -219,5 +220,99 @@ func TestPublicStatsMapBannerAndPhotoWorker(t *testing.T) {
 	// Raw pending file must be deleted after completion
 	if _, err := os.Stat(filepath.Join(cfg.WritableDir, "bukti", "pending", rawFilename)); !os.IsNotExist(err) {
 		t.Fatal("expected raw pending file to be deleted after compression")
+	}
+}
+
+func TestPublicStatsSeparates2026And2027(t *testing.T) {
+	sqlDB, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock init: %v", err)
+	}
+	defer sqlDB.Close()
+
+	repo := repository.NewMySQLPublicStatsRepo(sqlDB)
+
+	expectCommonQueries := func(expectRolling12 bool) {
+		mock.ExpectQuery("SELECT").WillReturnRows(
+			sqlmock.NewRows([]string{"c1", "c2", "c3", "c4", "c5", "c6", "c7"}).AddRow(10, 8, 4, 12, 12, 27, 500),
+		)
+		mock.ExpectQuery("SELECT YEAR\\(tgl_penimbangan\\) AS tahun").WillReturnRows(
+			sqlmock.NewRows([]string{"tahun", "total_kg"}).
+				AddRow(2026, 1500.5).
+				AddRow(2027, 320.25),
+		)
+		mock.ExpectQuery("SELECT YEAR\\(tgl_penimbangan\\), MONTH\\(tgl_penimbangan\\)").WillReturnRows(
+			sqlmock.NewRows([]string{"y", "m", "cnt"}).
+				AddRow(2026, 7, 12).
+				AddRow(2026, 12, 15).
+				AddRow(2027, 1, 6),
+		)
+		mock.ExpectQuery("SELECT\\s+YEAR\\(t\\.tgl_penimbangan\\) AS tahun").WillReturnRows(
+			sqlmock.NewRows([]string{"tahun", "kategori", "total_kg"}).
+				AddRow(2026, "organik", 500.0).
+				AddRow(2026, "daur_ulang", 1000.5).
+				AddRow(2027, "organik", 120.25).
+				AddRow(2027, "daur_ulang", 200.0),
+		)
+		if expectRolling12 {
+			mock.ExpectQuery("SELECT YEAR\\(tgl_penimbangan\\), MONTH\\(tgl_penimbangan\\)").WillReturnRows(
+				sqlmock.NewRows([]string{"y", "m", "cnt"}).
+					AddRow(2026, 12, 15).
+					AddRow(2027, 1, 6),
+			)
+		}
+	}
+
+	// 1. Default (all years): exposes separated pemilahan_sampah_per_tahun & bsu_aktif_bulanan_per_tahun
+	expectCommonQueries(true)
+	allStats, err := repo.ComputePublicStatsForYear(context.Background(), 0)
+	if err != nil {
+		t.Fatalf("ComputePublicStatsForYear(0): %v", err)
+	}
+	if len(allStats.DaftarTahun) != 2 || allStats.DaftarTahun[0] != 2026 || allStats.DaftarTahun[1] != 2027 {
+		t.Fatalf("unexpected daftar_tahun: %+v", allStats.DaftarTahun)
+	}
+	if allStats.PemilahanSampahPerTahun["2026"].TotalKg != 1500.5 || allStats.PemilahanSampahPerTahun["2027"].TotalKg != 320.25 {
+		t.Fatalf("2026 & 2027 pemilahan leaked/merged: %+v", allStats.PemilahanSampahPerTahun)
+	}
+	if len(allStats.BSUAktifBulananPerTahun["2026"]) != 12 || allStats.BSUAktifBulananPerTahun["2026"][11].JumlahBSUAktif != 15 {
+		t.Fatalf("unexpected 2026 monthly series: %+v", allStats.BSUAktifBulananPerTahun["2026"])
+	}
+	if len(allStats.BSUAktifBulananPerTahun["2027"]) != 12 || allStats.BSUAktifBulananPerTahun["2027"][0].JumlahBSUAktif != 6 {
+		t.Fatalf("unexpected 2027 monthly series: %+v", allStats.BSUAktifBulananPerTahun["2027"])
+	}
+
+	// 2. Filtered to ?tahun=2026: zero 2027 data mixed in!
+	expectCommonQueries(false)
+	s2026, err := repo.ComputePublicStatsForYear(context.Background(), 2026)
+	if err != nil {
+		t.Fatalf("ComputePublicStatsForYear(2026): %v", err)
+	}
+	if s2026.Tahun == nil || *s2026.Tahun != 2026 || s2026.TotalReduksiKg != 1500.5 || s2026.PemilahanSampah.TotalKg != 1500.5 {
+		t.Fatalf("expected strictly 2026 stats, got %+v", s2026)
+	}
+	for _, b := range s2026.BSUAktifBulanan {
+		if b.Tahun != 2026 {
+			t.Fatalf("found non-2026 month in ?tahun=2026 response: %+v", b)
+		}
+	}
+
+	// 3. Filtered to ?tahun=2027: zero 2026 data mixed in!
+	expectCommonQueries(false)
+	s2027, err := repo.ComputePublicStatsForYear(context.Background(), 2027)
+	if err != nil {
+		t.Fatalf("ComputePublicStatsForYear(2027): %v", err)
+	}
+	if s2027.Tahun == nil || *s2027.Tahun != 2027 || s2027.TotalReduksiKg != 320.25 || s2027.PemilahanSampah.TotalKg != 320.25 {
+		t.Fatalf("expected strictly 2027 stats, got %+v", s2027)
+	}
+	for _, b := range s2027.BSUAktifBulanan {
+		if b.Tahun != 2027 {
+			t.Fatalf("found non-2027 month in ?tahun=2027 response: %+v", b)
+		}
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet sqlmock expectations: %v", err)
 	}
 }

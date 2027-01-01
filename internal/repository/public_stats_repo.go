@@ -31,11 +31,15 @@ func parseCoord(raw string) (float64, bool) {
 }
 
 type PublicStatsResponse struct {
-	Ringkasan               PublicStatsRingkasan       `json:"ringkasan"`
-	ReduksiSampahPerTahun   []PublicReduksiTahunan     `json:"reduksi_sampah_per_tahun"`
-	TotalReduksiKg          float64                    `json:"total_reduksi_kg"`
-	PemilahanSampah         PublicPemilahanSampah      `json:"pemilahan_sampah"`
-	BSUAktifBulanan         []PublicBSUAktifBulanan    `json:"bsu_aktif_bulanan"`
+	Tahun                   *int                               `json:"tahun,omitempty"`
+	DaftarTahun             []int                              `json:"daftar_tahun"`
+	Ringkasan               PublicStatsRingkasan               `json:"ringkasan"`
+	ReduksiSampahPerTahun   []PublicReduksiTahunan             `json:"reduksi_sampah_per_tahun"`
+	TotalReduksiKg          float64                            `json:"total_reduksi_kg"`
+	PemilahanSampah         PublicPemilahanSampah              `json:"pemilahan_sampah"`
+	PemilahanSampahPerTahun map[string]PublicPemilahanSampah   `json:"pemilahan_sampah_per_tahun"`
+	BSUAktifBulanan         []PublicBSUAktifBulanan            `json:"bsu_aktif_bulanan"`
+	BSUAktifBulananPerTahun map[string][]PublicBSUAktifBulanan `json:"bsu_aktif_bulanan_per_tahun"`
 }
 
 type PublicStatsRingkasan struct {
@@ -85,6 +89,10 @@ type PublicStatsRepository interface {
 	ListPublicMapPoints(ctx context.Context) ([]PublicBSUMapPoint, error)
 }
 
+type PublicStatsYearQuerier interface {
+	ComputePublicStatsForYear(ctx context.Context, tahun int) (*PublicStatsResponse, error)
+}
+
 type MySQLPublicStatsRepo struct {
 	db *sql.DB
 }
@@ -93,7 +101,52 @@ func NewMySQLPublicStatsRepo(db *sql.DB) *MySQLPublicStatsRepo {
 	return &MySQLPublicStatsRepo{db: db}
 }
 
+func buildPemilahanStruct(beratByCat map[string]float64) PublicPemilahanSampah {
+	org := round2(beratByCat["organik"])
+	du := round2(beratByCat["daur_ulang"])
+	res := round2(beratByCat["residu"])
+	b3 := round2(beratByCat["b3"])
+	total := round2(org + du + res + b3)
+
+	catOrder := []struct {
+		key   string
+		label string
+		kg    float64
+	}{
+		{"organik", "Sampah Organik / Sisa", org},
+		{"daur_ulang", "Daur Ulang", du},
+		{"residu", "Residu", res},
+		{"b3", "Sampah B3", b3},
+	}
+	kats := make([]PublicPemilahanItem, 0, 4)
+	for _, c := range catOrder {
+		persen := 0.0
+		if total > 0 {
+			persen = round2((c.kg / total) * 100)
+		}
+		kats = append(kats, PublicPemilahanItem{
+			Kategori: c.key,
+			Label:    c.label,
+			TotalKg:  c.kg,
+			Persen:   persen,
+		})
+	}
+	return PublicPemilahanSampah{
+		TotalKg:  total,
+		Kategori: kats,
+	}
+}
+
 func (r *MySQLPublicStatsRepo) ComputePublicStats(ctx context.Context) (*PublicStatsResponse, error) {
+	return r.ComputePublicStatsForYear(ctx, 0)
+}
+
+// ComputePublicStatsForYear computes landing-page statistics with clean per-year separation
+// (pemilahan_sampah_per_tahun & bsu_aktif_bulanan_per_tahun) so 2026 and 2027 data are never
+// forced together. When filterTahun > 0, top-level total_reduksi_kg, reduksi_sampah_per_tahun,
+// pemilahan_sampah, and bsu_aktif_bulanan are scoped exclusively to that year while daftar_tahun
+// retains all available years for UI dropdowns.
+func (r *MySQLPublicStatsRepo) ComputePublicStatsForYear(ctx context.Context, filterTahun int) (*PublicStatsResponse, error) {
 	now := time.Now()
 
 	// 1. Ringkasan counts
@@ -134,7 +187,8 @@ func (r *MySQLPublicStatsRepo) ComputePublicStats(ctx context.Context) (*PublicS
 		tahun   int
 		totalKg float64
 	}
-	var totalReduksi float64
+	daftarTahun := make([]int, 0)
+	var totalReduksiAll float64
 	for yrRows.Next() {
 		var y sql.NullInt64
 		var kg float64
@@ -145,29 +199,31 @@ func (r *MySQLPublicStatsRepo) ComputePublicStats(ctx context.Context) (*PublicS
 		if !y.Valid || y.Int64 < 2000 {
 			continue
 		}
+		yr := int(y.Int64)
 		kg = round2(kg)
 		rawYears = append(rawYears, struct {
 			tahun   int
 			totalKg float64
-		}{int(y.Int64), kg})
-		totalReduksi += kg
+		}{yr, kg})
+		daftarTahun = append(daftarTahun, yr)
+		totalReduksiAll += kg
 	}
 	yrRows.Close()
-	totalReduksi = round2(totalReduksi)
+	totalReduksiAll = round2(totalReduksiAll)
 
-	// Monthly active BSU for yearly averages
+	// Monthly active BSU across all recorded years (feeds yearly averages + per-year monthly series)
+	byYM := make(map[string]int)
 	bsuAktifPerTahun := make(map[int]int)
 	if len(rawYears) > 0 {
 		minY, maxY := rawYears[0].tahun, rawYears[len(rawYears)-1].tahun
 		mRows, err := r.db.QueryContext(ctx, `
 			SELECT YEAR(tgl_penimbangan), MONTH(tgl_penimbangan), COUNT(DISTINCT id_user)
 			FROM t_penimbangan
-			WHERE YEAR(tgl_penimbangan) BETWEEN ? AND ?
+			WHERE tgl_penimbangan IS NOT NULL AND YEAR(tgl_penimbangan) BETWEEN ? AND ?
 			GROUP BY YEAR(tgl_penimbangan), MONTH(tgl_penimbangan)`, minY, maxY)
 		if err != nil {
 			return nil, err
 		}
-		byYM := make(map[string]int)
 		for mRows.Next() {
 			var y, m, cnt int
 			if err := mRows.Scan(&y, &m, &cnt); err != nil {
@@ -198,17 +254,28 @@ func (r *MySQLPublicStatsRepo) ComputePublicStats(ctx context.Context) (*PublicS
 	}
 
 	reduksi := make([]PublicReduksiTahunan, 0, len(rawYears))
+	totalReduksi := totalReduksiAll
+	if filterTahun > 0 {
+		totalReduksi = 0
+	}
 	for _, ry := range rawYears {
+		if filterTahun > 0 && ry.tahun != filterTahun {
+			continue
+		}
 		reduksi = append(reduksi, PublicReduksiTahunan{
 			Tahun:         ry.tahun,
 			TotalKg:       ry.totalKg,
 			BSUAktifRata2: bsuAktifPerTahun[ry.tahun],
 		})
+		if filterTahun > 0 {
+			totalReduksi = ry.totalKg
+		}
 	}
 
-	// 3. Pemilahan sampah 4 kategori kanonik (case/whitespace-insensitive)
+	// 3. Pemilahan sampah 4 kategori kanonik — dihitung per tahun sekaligus total
 	pemRows, err := r.db.QueryContext(ctx, `
 		SELECT
+			YEAR(t.tgl_penimbangan) AS tahun,
 			CASE
 				WHEN LOWER(TRIM(COALESCE(p.jenis_sampah, ''))) = 'organik' THEN 'organik'
 				WHEN LOWER(TRIM(COALESCE(p.tipe_sampah, ''))) = 'residu' THEN 'residu'
@@ -217,91 +284,138 @@ func (r *MySQLPublicStatsRepo) ComputePublicStats(ctx context.Context) (*PublicS
 			END AS kategori,
 			COALESCE(SUM(d.berat), 0) AS total_kg
 		FROM t_penimbangan_detail d
+		JOIN t_penimbangan t ON t.id = d.id_penimbangan
 		JOIN m_produk p ON p.id = d.id_produk
-		GROUP BY kategori`)
+		WHERE t.tgl_penimbangan IS NOT NULL AND YEAR(t.tgl_penimbangan) >= 2000
+		GROUP BY YEAR(t.tgl_penimbangan), kategori`)
 	if err != nil {
 		return nil, err
 	}
-	beratByCat := map[string]float64{"organik": 0, "daur_ulang": 0, "residu": 0, "b3": 0}
+	beratAll := map[string]float64{"organik": 0, "daur_ulang": 0, "residu": 0, "b3": 0}
+	beratByYear := make(map[int]map[string]float64)
 	for pemRows.Next() {
+		var y sql.NullInt64
 		var cat string
 		var kg float64
-		if err := pemRows.Scan(&cat, &kg); err != nil {
+		if err := pemRows.Scan(&y, &cat, &kg); err != nil {
 			pemRows.Close()
 			return nil, err
 		}
-		beratByCat[cat] = round2(kg)
+		if !y.Valid || y.Int64 < 2000 {
+			continue
+		}
+		yr := int(y.Int64)
+		if beratByYear[yr] == nil {
+			beratByYear[yr] = map[string]float64{"organik": 0, "daur_ulang": 0, "residu": 0, "b3": 0}
+		}
+		beratByYear[yr][cat] = round2(beratByYear[yr][cat] + kg)
+		beratAll[cat] = round2(beratAll[cat] + kg)
 	}
 	pemRows.Close()
 
-	totalPemilahan := round2(beratByCat["organik"] + beratByCat["daur_ulang"] + beratByCat["residu"] + beratByCat["b3"])
-	catOrder := []struct {
-		key   string
-		label string
-	}{
-		{"organik", "Sampah Organik / Sisa"},
-		{"daur_ulang", "Daur Ulang"},
-		{"residu", "Residu"},
-		{"b3", "Sampah B3"},
-	}
-	kats := make([]PublicPemilahanItem, 0, 4)
-	for _, c := range catOrder {
-		kg := round2(beratByCat[c.key])
-		persen := 0.0
-		if totalPemilahan > 0 {
-			persen = round2((kg / totalPemilahan) * 100)
+	pemPerTahun := make(map[string]PublicPemilahanSampah, len(daftarTahun))
+	for _, yr := range daftarTahun {
+		if filterTahun > 0 && yr != filterTahun {
+			continue
 		}
-		kats = append(kats, PublicPemilahanItem{
-			Kategori: c.key,
-			Label:    c.label,
-			TotalKg:  kg,
-			Persen:   persen,
-		})
+		m := beratByYear[yr]
+		if m == nil {
+			m = map[string]float64{"organik": 0, "daur_ulang": 0, "residu": 0, "b3": 0}
+		}
+		pemPerTahun[strconv.Itoa(yr)] = buildPemilahanStruct(m)
+	}
+	var pemilahan PublicPemilahanSampah
+	if filterTahun > 0 {
+		m := beratByYear[filterTahun]
+		if m == nil {
+			m = map[string]float64{"organik": 0, "daur_ulang": 0, "residu": 0, "b3": 0}
+		}
+		pemilahan = buildPemilahanStruct(m)
+		pemPerTahun[strconv.Itoa(filterTahun)] = pemilahan
+	} else {
+		pemilahan = buildPemilahanStruct(beratAll)
 	}
 
-	// 4. BSU aktif 12 bulan terakhir (zero-filled)
-	firstOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	start12 := firstOfMonth.AddDate(0, -11, 0)
-	bulRows, err := r.db.QueryContext(ctx, `
-		SELECT YEAR(tgl_penimbangan), MONTH(tgl_penimbangan), COUNT(DISTINCT id_user)
-		FROM t_penimbangan
-		WHERE tgl_penimbangan >= ?
-		GROUP BY YEAR(tgl_penimbangan), MONTH(tgl_penimbangan)`, start12.Format("2006-01-02"))
-	if err != nil {
-		return nil, err
+	// 4. BSU aktif bulanan per tahun (Jan–Des terpisah per tahun) + seri default
+	buildYearMonths := func(yr int) []PublicBSUAktifBulanan {
+		months := make([]PublicBSUAktifBulanan, 0, 12)
+		for m := 1; m <= 12; m++ {
+			key := fmt.Sprintf("%04d-%02d", yr, m)
+			months = append(months, PublicBSUAktifBulanan{
+				Tahun:          yr,
+				Bulan:          m,
+				BulanLabel:     time.Month(m).String(),
+				JumlahBSUAktif: byYM[key],
+			})
+		}
+		return months
 	}
-	activeByYM := make(map[string]int)
-	for bulRows.Next() {
-		var y, m, cnt int
-		if err := bulRows.Scan(&y, &m, &cnt); err != nil {
-			bulRows.Close()
+
+	bulananPerTahun := make(map[string][]PublicBSUAktifBulanan, len(daftarTahun))
+	for _, yr := range daftarTahun {
+		if filterTahun > 0 && yr != filterTahun {
+			continue
+		}
+		bulananPerTahun[strconv.Itoa(yr)] = buildYearMonths(yr)
+	}
+
+	var bulanan []PublicBSUAktifBulanan
+	if filterTahun > 0 {
+		bulanan = buildYearMonths(filterTahun)
+		bulananPerTahun[strconv.Itoa(filterTahun)] = bulanan
+	} else {
+		// Default bsu_aktif_bulanan: 12 bulan terakhir (zero-filled) untuk kompatibilitas landing page
+		firstOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+		start12 := firstOfMonth.AddDate(0, -11, 0)
+		bulRows, err := r.db.QueryContext(ctx, `
+			SELECT YEAR(tgl_penimbangan), MONTH(tgl_penimbangan), COUNT(DISTINCT id_user)
+			FROM t_penimbangan
+			WHERE tgl_penimbangan >= ? AND tgl_penimbangan < ?
+			GROUP BY YEAR(tgl_penimbangan), MONTH(tgl_penimbangan)`,
+			start12.Format("2006-01-02"), firstOfMonth.AddDate(0, 1, 0).Format("2006-01-02"))
+		if err != nil {
 			return nil, err
 		}
-		activeByYM[fmt.Sprintf("%04d-%02d", y, m)] = cnt
-	}
-	bulRows.Close()
+		activeByYM := make(map[string]int)
+		for bulRows.Next() {
+			var y, m, cnt int
+			if err := bulRows.Scan(&y, &m, &cnt); err != nil {
+				bulRows.Close()
+				return nil, err
+			}
+			activeByYM[fmt.Sprintf("%04d-%02d", y, m)] = cnt
+		}
+		bulRows.Close()
 
-	bulanan := make([]PublicBSUAktifBulanan, 0, 12)
-	for i := 11; i >= 0; i-- {
-		t := firstOfMonth.AddDate(0, -i, 0)
-		key := fmt.Sprintf("%04d-%02d", t.Year(), int(t.Month()))
-		bulanan = append(bulanan, PublicBSUAktifBulanan{
-			Tahun:          t.Year(),
-			Bulan:          int(t.Month()),
-			BulanLabel:     t.Month().String(),
-			JumlahBSUAktif: activeByYM[key],
-		})
+		bulanan = make([]PublicBSUAktifBulanan, 0, 12)
+		for i := 11; i >= 0; i-- {
+			t := firstOfMonth.AddDate(0, -i, 0)
+			key := fmt.Sprintf("%04d-%02d", t.Year(), int(t.Month()))
+			bulanan = append(bulanan, PublicBSUAktifBulanan{
+				Tahun:          t.Year(),
+				Bulan:          int(t.Month()),
+				BulanLabel:     t.Month().String(),
+				JumlahBSUAktif: activeByYM[key],
+			})
+		}
+	}
+
+	var tahunPtr *int
+	if filterTahun > 0 {
+		tVal := filterTahun
+		tahunPtr = &tVal
 	}
 
 	return &PublicStatsResponse{
-		Ringkasan:             ring,
-		ReduksiSampahPerTahun: reduksi,
-		TotalReduksiKg:        totalReduksi,
-		PemilahanSampah: PublicPemilahanSampah{
-			TotalKg:  totalPemilahan,
-			Kategori: kats,
-		},
-		BSUAktifBulanan: bulanan,
+		Tahun:                   tahunPtr,
+		DaftarTahun:             daftarTahun,
+		Ringkasan:               ring,
+		ReduksiSampahPerTahun:   reduksi,
+		TotalReduksiKg:          totalReduksi,
+		PemilahanSampah:         pemilahan,
+		PemilahanSampahPerTahun: pemPerTahun,
+		BSUAktifBulanan:         bulanan,
+		BSUAktifBulananPerTahun: bulananPerTahun,
 	}, nil
 }
 
