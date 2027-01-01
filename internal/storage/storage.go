@@ -27,6 +27,7 @@ type Service interface {
 	DeleteObject(ctx context.Context, key string) error
 	GetSignedURL(ctx context.Context, key string) (string, error)
 	ResolveImageURL(ctx context.Context, category string, filename string) string
+	ReadPublicImage(ctx context.Context, category string, filename string) ([]byte, error)
 	DeleteStoredImage(ctx context.Context, category string, filename string)
 	SavePublicImage(ctx context.Context, category string, filename string, data []byte, contentType string) error
 }
@@ -167,6 +168,22 @@ func (h *HybridStorage) ResolveImageURL(ctx context.Context, category, filename 
 		return url
 	}
 	return ""
+}
+
+func (h *HybridStorage) ReadPublicImage(ctx context.Context, category, filename string) ([]byte, error) {
+	filename = strings.TrimSpace(filename)
+	if filename == "" {
+		return nil, os.ErrNotExist
+	}
+	base := filepath.Base(filename)
+	localPath := filepath.Join(h.cfg.PublicUploadsDir, category, base)
+	if data, err := os.ReadFile(localPath); err == nil {
+		return data, nil
+	}
+	if h.IsCloudConfigured() {
+		return h.DownloadObject(ctx, category+"/"+base)
+	}
+	return nil, os.ErrNotExist
 }
 
 func (h *HybridStorage) DeleteStoredImage(ctx context.Context, category, filename string) {

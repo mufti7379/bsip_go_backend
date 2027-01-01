@@ -113,7 +113,7 @@
             <div class="modal-body" id="detailPenyetoranBody">Memuat detail...</div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
-                <button type="button" class="btn btn-primary" id="btn-print-detail-penyetoran"><i class="ri-printer-line me-1"></i> Print</button>
+                <button type="button" class="btn btn-danger" id="btn-print-detail-penyetoran"><i class="ri-file-pdf-line me-1"></i> Preview &amp; Cetak PDF</button>
             </div>
         </div>
     </div>
@@ -363,6 +363,7 @@
                         if (canSeeFinance) {
                             h += `<button type="button" class="btn btn-outline-primary btn-sm btn-detail-penyetoran" data-id="${esc(d)}" title="Detail"><i class="ri-eye-line"></i> Detail</button>`;
                         }
+                        h += `${h ? ' ' : ''}<button type="button" class="btn btn-outline-danger btn-sm btn-bukti-pdf-penyetoran" data-id="${esc(d)}" title="Preview Bukti Penyetoran PDF"><i class="ri-file-pdf-line"></i> Bukti</button>`;
                         if (isAdmin) {
                             h += ` <button type="button" class="btn btn-outline-warning btn-sm btn-edit-penyetoran" data-id="${esc(d)}" data-tgl="${esc(r.tgl_iso || '')}" data-lapak="${esc(r.id_lapak || 0)}" data-bsu="${esc(r.id_user || 0)}" title="Edit"><i class="ri-edit-line"></i> Edit</button>`;
                         }
@@ -806,15 +807,38 @@
                     });
             });
 
+            function openBuktiPenyetoranPDF(id) {
+                if (!id) return;
+                var ts = Date.now();
+                var previewUrl = '/dashboard/laporan/bukti_penyetoran_pdf/' + encodeURIComponent(id) + '?_t=' + ts;
+                var downloadUrl = '/dashboard/laporan/bukti_penyetoran_pdf/' + encodeURIComponent(id) + '?download=1&_t=' + ts;
+                var title = 'Preview Bukti Penyetoran #' + id;
+                if (typeof window.pdfOpenPreviewModal === 'function') {
+                    window.pdfOpenPreviewModal(previewUrl, downloadUrl, title);
+                } else {
+                    window.open(previewUrl, '_blank');
+                }
+            }
+
+            $(document).off('click', '.btn-bukti-pdf-penyetoran').on('click', '.btn-bukti-pdf-penyetoran', function () {
+                openBuktiPenyetoranPDF(this.dataset.id);
+            });
+
             var btnPrintDet = document.getElementById('btn-print-detail-penyetoran');
             if (btnPrintDet) {
                 btnPrintDet.onclick = function () {
-                    var html = document.getElementById('detailPenyetoranBody').innerHTML;
-                    var w = window.open('', '_blank', 'width=900,height=700');
-                    if (!w) return;
-                    w.document.write('<html><head><title>Detail Penyetoran</title><link rel="stylesheet" href="/assets/css/bootstrap.min.css"></head><body class="p-4"><h4>' + esc(document.getElementById('detailPenyetoranTitle').textContent) + '</h4>' + html + '</body></html>');
-                    w.document.close();
-                    setTimeout(() => { w.focus(); w.print(); }, 300);
+                    if (!currentDetailPenId) return;
+                    var penId = currentDetailPenId;
+                    var detModalEl = document.getElementById('modalDetailPenyetoran');
+                    var detModal = detModalEl ? bootstrap.Modal.getInstance(detModalEl) : null;
+                    if (detModal && detModalEl.classList.contains('show')) {
+                        detModalEl.addEventListener('hidden.bs.modal', function () {
+                            openBuktiPenyetoranPDF(penId);
+                        }, { once: true });
+                        detModal.hide();
+                    } else {
+                        openBuktiPenyetoranPDF(penId);
+                    }
                 };
             }
 

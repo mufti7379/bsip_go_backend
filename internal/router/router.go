@@ -254,6 +254,7 @@ func New(d Dependencies) *gin.Engine {
 
 	if d.WebPenyetoranCorrection != nil {
 		r.GET("/dashboard/laporan/detail_penyetoran_ajax/:id", authAll, d.WebPenyetoranCorrection.DetailAjax)
+		r.GET("/dashboard/laporan/bukti_penyetoran_pdf/:id", authAll, d.WebPenyetoranCorrection.BuktiPDF)
 		r.GET("/dashboard/laporan/lapak_by_bsu/:id", authAdmins, d.WebPenyetoranCorrection.LapakByBSU)
 		r.POST("/dashboard/laporan/update_penyetoran/:id", authAdmins, d.WebPenyetoranCorrection.UpdatePenyetoran)
 		r.POST("/dashboard/laporan/update_detail_penyetoran/:id", authAdmins, d.WebPenyetoranCorrection.UpdateDetailPenyetoran)

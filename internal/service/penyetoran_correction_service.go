@@ -39,6 +39,17 @@ func (s *PenyetoranCorrectionService) GetDetail(ctx context.Context, id int64) (
 	return det, buktiURL, nil
 }
 
+func (s *PenyetoranCorrectionService) ReadBuktiImage(ctx context.Context, filename string) []byte {
+	if filename == "" || s.storage == nil {
+		return nil
+	}
+	raw, err := s.storage.ReadPublicImage(ctx, "bukti", filename)
+	if err != nil {
+		return nil
+	}
+	return raw
+}
+
 func (s *PenyetoranCorrectionService) LapakByBSU(ctx context.Context, idBSU int64) ([]repository.LapakOption, error) {
 	return s.repo.ListLapakSekecamatanBSU(ctx, idBSU)
 }

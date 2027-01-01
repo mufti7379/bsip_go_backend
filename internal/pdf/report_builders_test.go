@@ -3,10 +3,14 @@ package pdf
 import (
 	"bytes"
 	"compress/zlib"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"strings"
 	"testing"
 
+	"bsip-backend/internal/domain"
 	"bsip-backend/internal/repository"
 )
 
@@ -97,5 +101,92 @@ func TestParseIDFloatAndPDFReportCalculations(t *testing.T) {
 		if rType != "rekap_bsu_list" && !strings.Contains(txt, "Rp 175.000") {
 			t.Fatalf("PDF %s missing calculated value total Rp 175.000", rType)
 		}
+	}
+}
+
+func TestRenderBuktiPenyetoranPDFAndMobileAlignment(t *testing.T) {
+	lapak := "Lapak Jaya"
+	header := &domain.PenimbanganHeader{
+		ID:               42,
+		IDUser:           7,
+		NamaBSU:          "BSU Melati",
+		Koordinator:      "Budi Santoso",
+		Alamat:           "Jl. Melati No. 12, Bekasi",
+		NamaKecamatan:    "Bekasi Selatan",
+		NamaKelurahan:    "Kayuringin Jaya",
+		TglPenimbangan:   "2026-07-15",
+		TotalBeratAll:    15.5,
+		TotalTabunganAll: 72500,
+		NasabahSetor:     8,
+		NamaLapak:        &lapak,
+	}
+	items := []domain.PenimbanganDetailItem{
+		{ID: 1, IDPenimbangan: 42, NamaSampah: "Botol Bersih (PET A)", JenisSampah: "Anorganik", TipeSampah: "Plastik", Berat: 10.5, HargaSaatIni: 5000, SubtotalHarga: 52500},
+		{ID: 2, IDPenimbangan: 42, NamaSampah: "Kardus", JenisSampah: "Anorganik", TipeSampah: "Kertas", Berat: 5.0, HargaSaatIni: 4000, SubtotalHarga: 20000},
+	}
+
+	// Build a tiny valid PNG to test photo embedding
+	img := image.NewRGBA(image.Rect(0, 0, 16, 12))
+	img.Set(1, 1, color.RGBA{R: 31, G: 92, B: 153, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+
+	// 1. Full finance view + valid PNG photo
+	built, err := RenderBuktiPenyetoranPDF(header, items, true, pngBuf.Bytes())
+	if err != nil {
+		t.Fatalf("RenderBuktiPenyetoranPDF(finance+photo) failed: %v", err)
+	}
+	if !bytes.HasPrefix(built.Bytes, []byte("%PDF-")) {
+		t.Fatalf("expected valid PDF header")
+	}
+	txt := extractPDFTextStreams(built.Bytes)
+	for _, want := range []string{
+		"BANK SAMPAH INDUK PATRIOT",
+		"BUKTI PENYETORAN SAMPAH",
+		"No. Transaksi: #42",
+		"15/07/2026",
+		"BSU Melati",
+		"Budi Santoso",
+		"Lapak Jaya",
+		"TOTAL AKUMULASI :",
+		"15,50 Kg",
+		"Rp 72.500",
+		"Bukti Foto Penimbangan",
+	} {
+		if !strings.Contains(txt, want) {
+			t.Fatalf("Bukti Penyetoran PDF missing %q", want)
+		}
+	}
+
+	// 2. Non-finance view + corrupt photo bytes (must degrade gracefully without failing)
+	builtNoFin, err := RenderBuktiPenyetoranPDF(header, items, false, []byte("not-a-valid-image"))
+	if err != nil {
+		t.Fatalf("RenderBuktiPenyetoranPDF(no-finance+corrupt-photo) failed: %v", err)
+	}
+	txtNoFin := extractPDFTextStreams(builtNoFin.Bytes)
+	if !strings.Contains(txtNoFin, "15,50 Kg") {
+		t.Fatalf("non-finance PDF missing weight total")
+	}
+	if strings.Contains(txtNoFin, "Rp 72.500") {
+		t.Fatalf("non-finance PDF must not expose financial totals")
+	}
+
+	// 3. Mobile PDF receipt shares the unified format
+	mobileDetail := &domain.MobileLaporanDetail{
+		ID: 42, Total: 15.5, TotalNilai: 72500,
+		Anorganik: map[string]map[string]domain.MobileItemEntry{
+			"Plastik": {"Botol Bersih (PET A)": {Berat: 10.5, Harga: 5000}},
+			"Kertas":  {"Kardus": {Berat: 5.0, Harga: 4000}},
+		},
+	}
+	mobPDF, err := RenderMobileLaporanPDF(header, mobileDetail)
+	if err != nil {
+		t.Fatalf("RenderMobileLaporanPDF failed: %v", err)
+	}
+	mobTxt := extractPDFTextStreams(mobPDF)
+	if !strings.Contains(mobTxt, "TOTAL AKUMULASI :") || !strings.Contains(mobTxt, "Rp 72.500") {
+		t.Fatalf("mobile PDF missing unified BSIP format totals")
 	}
 }

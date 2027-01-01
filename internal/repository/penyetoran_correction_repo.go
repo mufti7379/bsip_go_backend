@@ -45,7 +45,7 @@ func (r *MySQLPenyetoranCorrectionRepo) GetDetailPenyetoran(ctx context.Context,
 	var idLap sql.NullInt64
 	var lapak, bukti sql.NullString
 	err := r.db.QueryRowContext(ctx, `
-		SELECT t.id, t.id_user, t.id_lapak, COALESCE(b.nama_bsu,''), COALESCE(b.alamat,''),
+		SELECT t.id, t.id_user, t.id_lapak, COALESCE(b.nama_bsu,''), COALESCE(b.nama_pic,''), COALESCE(b.alamat,''),
 		       COALESCE(kl.nama_kecamatan,''), COALESCE(kl.nama_kelurahan,''),
 		       DATE_FORMAT(t.tgl_penimbangan, '%Y-%m-%d'), COALESCE(t.total_berat_all,0), COALESCE(t.total_tabungan_all,0),
 		       COALESCE(b.jumlah_nasabah,0), t.nasabah_setor, lp.nama_lapak, t.bukti_foto
@@ -55,7 +55,7 @@ func (r *MySQLPenyetoranCorrectionRepo) GetDetailPenyetoran(ctx context.Context,
 		LEFT JOIN m_korlap kl ON kl.id = rw.id_korlap
 		LEFT JOIN m_lapak lp ON lp.id = t.id_lapak
 		WHERE t.id = ? LIMIT 1`, id).Scan(
-		&h.ID, &h.IDUser, &idLap, &h.NamaBSU, &h.Alamat,
+		&h.ID, &h.IDUser, &idLap, &h.NamaBSU, &h.Koordinator, &h.Alamat,
 		&h.NamaKecamatan, &h.NamaKelurahan,
 		&h.TglPenimbangan, &h.TotalBeratAll, &h.TotalTabunganAll,
 		&h.JumlahNasabah, &h.NasabahSetor, &lapak, &bukti,

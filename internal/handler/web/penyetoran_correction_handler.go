@@ -2,10 +2,14 @@ package web
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"bsip-backend/internal/domain"
+	"bsip-backend/internal/middleware"
+	"bsip-backend/internal/pdf"
 	"bsip-backend/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -47,6 +51,49 @@ func (h *PenyetoranCorrectionHandler) DetailAjax(c *gin.Context) {
 		"bukti_foto_url": buktiURL,
 		"detail":         det.Detail,
 	})
+}
+
+// BuktiPDF renders the official A4 portrait Bukti Penyetoran PDF inline (for modal iframe preview)
+// or as an attachment (?download=1), matching the exact format of all other PDF reports.
+func (h *PenyetoranCorrectionHandler) BuktiPDF(c *gin.Context) {
+	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
+	if id <= 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Data penimbangan tidak ditemukan."})
+		return
+	}
+	det, _, err := h.svc.GetDetail(c.Request.Context(), id)
+	if err != nil {
+		if errors.Is(err, service.ErrCorrectionNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Data penimbangan tidak ditemukan."})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memuat data bukti penyetoran."})
+		return
+	}
+
+	canSeeFinance := true
+	if _, sess := middleware.GetWebSession(c); sess != nil && sess.RoleID == domain.RoleUser {
+		canSeeFinance = false
+	}
+
+	var photoBytes []byte
+	if det.Induk != nil && det.Induk.BuktiFoto != nil && strings.TrimSpace(*det.Induk.BuktiFoto) != "" {
+		photoBytes = h.svc.ReadBuktiImage(c.Request.Context(), *det.Induk.BuktiFoto)
+	}
+
+	built, err := pdf.RenderBuktiPenyetoranPDF(det.Induk, det.Detail, canSeeFinance, photoBytes)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal merender PDF bukti penyetoran."})
+		return
+	}
+
+	disp := "inline"
+	if c.Query("download") == "1" {
+		disp = "attachment"
+	}
+	c.Header("Content-Disposition", fmt.Sprintf(`%s; filename="%s"`, disp, built.Filename))
+	c.Header("Cache-Control", "no-store")
+	c.Data(http.StatusOK, "application/pdf", built.Bytes)
 }
 
 func (h *PenyetoranCorrectionHandler) LapakByBSU(c *gin.Context) {

@@ -25,6 +25,7 @@ type PenimbanganHeader struct {
 	IDUser           int64   `json:"id_user"`
 	IDLapak          *int64  `json:"id_lapak"`
 	NamaBSU          string  `json:"nama_bsu"`
+	Koordinator      string  `json:"koordinator"`
 	Alamat           string  `json:"alamat"`
 	NamaKecamatan    string  `json:"nama_kecamatan"`
 	NamaKelurahan    string  `json:"nama_kelurahan"`

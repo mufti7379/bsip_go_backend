@@ -442,3 +442,89 @@ func TestTotalPenyetoranExcelUploadCSRFResilience(t *testing.T) {
 		t.Fatalf("expected confirm 200 success & 1 inserted event, got %d body=%s inserted=%d", confW.Code, confW.Body.String(), len(inserter.inserted))
 	}
 }
+
+func TestBuktiPenyetoranPDFPreviewEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	lapak := "Lapak Utara"
+	corrRepo := &memCorrectionRepo{
+		headers: map[int64]*domain.PenimbanganHeader{
+			12: {
+				ID: 12, IDUser: 10, NamaBSU: "BSU Anggrek", Koordinator: "Ani",
+				Alamat: "Jl. Anggrek 1", NamaKecamatan: "Jatiasih", NamaKelurahan: "Jatikramat",
+				TglPenimbangan: "2026-08-10", TotalBeratAll: 12.5, TotalTabunganAll: 62500,
+				NasabahSetor: 4, NamaLapak: &lapak,
+			},
+		},
+		details: map[int64]*domain.PenimbanganDetailItem{
+			1: {ID: 1, IDPenimbangan: 12, IDProduk: 1, NamaSampah: "Kardus", JenisSampah: "Anorganik", TipeSampah: "Kertas", Berat: 12.5, HargaSaatIni: 5000, SubtotalHarga: 62500},
+		},
+		lapaks:  map[int64][]repository.LapakOption{},
+		produks: map[int64]bool{1: true},
+	}
+	corrSvc := service.NewPenyetoranCorrectionService(corrRepo, nil)
+
+	memCache := cache.NewMemoryCache()
+	sessMgr := session.NewManager(memCache, 7200)
+	cfg := &config.Config{AppEnv: "test", SessionTTLSeconds: 7200, CSRFCookieSecure: false}
+	engine := router.New(router.Dependencies{
+		Config:                  cfg,
+		Cache:                   memCache,
+		Sessions:                sessMgr,
+		WebPenyetoranCorrection: webHandler.NewPenyetoranCorrectionHandler(corrSvc),
+	})
+
+	// Helper to mint a session cookie for a given role
+	mintCookie := func(roleID int, email string) []*http.Cookie {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+		_, err := sessMgr.Create(c, &session.WebSession{UserID: 1, RoleID: roleID, Email: email, NamaLengkap: email})
+		if err != nil {
+			t.Fatalf("create session: %v", err)
+		}
+		return w.Result().Cookies()
+	}
+
+	// 1. Admin inline preview
+	adminCookies := mintCookie(domain.RoleAdmin, "admin@bsip.local")
+	req := httptest.NewRequest(http.MethodGet, "/dashboard/laporan/bukti_penyetoran_pdf/12", nil)
+	for _, ck := range adminCookies {
+		req.AddCookie(ck)
+	}
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 inline PDF, got %d: %s", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "application/pdf") {
+		t.Fatalf("expected application/pdf, got %q", ct)
+	}
+	if cd := w.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, "inline;") || !strings.Contains(cd, "Bukti_Penyetoran_12_") {
+		t.Fatalf("unexpected inline Content-Disposition: %q", cd)
+	}
+	if !bytes.HasPrefix(w.Body.Bytes(), []byte("%PDF-")) {
+		t.Fatalf("response body is not a valid PDF")
+	}
+
+	// 2. Download mode (?download=1)
+	dlReq := httptest.NewRequest(http.MethodGet, "/dashboard/laporan/bukti_penyetoran_pdf/12?download=1", nil)
+	for _, ck := range adminCookies {
+		dlReq.AddCookie(ck)
+	}
+	dlW := httptest.NewRecorder()
+	engine.ServeHTTP(dlW, dlReq)
+	if dlW.Code != http.StatusOK || !strings.HasPrefix(dlW.Header().Get("Content-Disposition"), "attachment;") {
+		t.Fatalf("expected 200 attachment PDF, got %d cd=%q", dlW.Code, dlW.Header().Get("Content-Disposition"))
+	}
+
+	// 3. Missing ID -> 404
+	nfReq := httptest.NewRequest(http.MethodGet, "/dashboard/laporan/bukti_penyetoran_pdf/999", nil)
+	for _, ck := range adminCookies {
+		nfReq.AddCookie(ck)
+	}
+	nfW := httptest.NewRecorder()
+	engine.ServeHTTP(nfW, nfReq)
+	if nfW.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown penyetoran ID, got %d", nfW.Code)
+	}
+}
