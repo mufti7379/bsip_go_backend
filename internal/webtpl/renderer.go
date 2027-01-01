@@ -366,7 +366,7 @@ func Respond(c *gin.Context, status int, payload gin.H) {
 		store, _ = sv.(storage.Service)
 	}
 
-	if _, sess := middleware.GetWebSession(c); sess != nil {
+	if sid, sess := middleware.GetWebSession(c); sess != nil {
 		if _, exists := data["user_email"]; !exists {
 			data["user_email"] = sess.Email
 		}
@@ -388,11 +388,32 @@ func Respond(c *gin.Context, status int, payload gin.H) {
 			data["user_foto_url"] = ""
 		}
 
-		if _, exists := data["flash_error"]; !exists && sess.FlashError != "" {
-			data["flash_error"] = sess.FlashError
+		hadFlash := false
+		if sess.FlashError != "" {
+			if _, exists := data["flash_error"]; !exists {
+				data["flash_error"] = sess.FlashError
+			}
+			sess.FlashError = ""
+			hadFlash = true
 		}
-		if _, exists := data["flash_message"]; !exists && sess.FlashMessage != "" {
-			data["flash_message"] = sess.FlashMessage
+		if sess.FlashMessage != "" {
+			if _, exists := data["flash_message"]; !exists {
+				data["flash_message"] = sess.FlashMessage
+			}
+			sess.FlashMessage = ""
+			hadFlash = true
+		}
+		if sess.FlashSuccess != "" {
+			if _, exists := data["flash_success"]; !exists {
+				data["flash_success"] = sess.FlashSuccess
+			}
+			sess.FlashSuccess = ""
+			hadFlash = true
+		}
+		if hadFlash {
+			if sessMgr := middleware.GetWebSessionManager(c); sessMgr != nil && sid != "" {
+				_, _ = sessMgr.Save(c, sid, sess)
+			}
 		}
 
 		// Populate DB-driven sidebar tree if not already provided or empty

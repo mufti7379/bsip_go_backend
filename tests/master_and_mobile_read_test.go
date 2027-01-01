@@ -345,6 +345,29 @@ func TestMasterBSUBulkActivateDeactivate(t *testing.T) {
 		t.Fatalf("expected BSU #3 untouched, got %+v", masterRepo.bsus[3])
 	}
 
+	// 2b. Verify flash notification appears ONCE on the next HTML page render and is consumed thereafter
+	firstViewReq := httptest.NewRequest(http.MethodGet, "/manage/bsu", nil)
+	firstViewReq.Header.Set("Accept", "text/html")
+	for _, ck := range sessCookies {
+		firstViewReq.AddCookie(ck)
+	}
+	firstViewW := httptest.NewRecorder()
+	engine.ServeHTTP(firstViewW, firstViewReq)
+	if !strings.Contains(firstViewW.Body.String(), "2 BSU berhasil dinonaktifkan.") {
+		t.Fatalf("expected flash message on first GET /manage/bsu after bulk deactivate")
+	}
+
+	secondViewReq := httptest.NewRequest(http.MethodGet, "/manage/bsu", nil)
+	secondViewReq.Header.Set("Accept", "text/html")
+	for _, ck := range sessCookies {
+		secondViewReq.AddCookie(ck)
+	}
+	secondViewW := httptest.NewRecorder()
+	engine.ServeHTTP(secondViewW, secondViewReq)
+	if strings.Contains(secondViewW.Body.String(), "2 BSU berhasil dinonaktifkan.") {
+		t.Fatalf("flash message must NOT persist on subsequent page loads")
+	}
+
 	// 3. Bulk reactivate BSU #1 and #2 via AJAX comma-separated IDs
 	formAct := url.Values{
 		middleware.CSRFFormField: {csrfCookie.Value},

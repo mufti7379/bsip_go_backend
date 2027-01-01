@@ -14,6 +14,7 @@ import (
 const (
 	WebSessionIDCtxKey    = "web_session_id"
 	WebSessionDataCtxKey  = "web_session_data"
+	WebSessMgrCtxKey      = "web_session_mgr"
 	WebPrevFlashErrCtxKey = "web_prev_flash_err"
 	WebPrevFlashMsgCtxKey = "web_prev_flash_msg"
 )
@@ -63,11 +64,21 @@ func RequireWebAuth(sessMgr *session.Manager, loginSessions repository.LoginSess
 
 		c.Set(WebSessionIDCtxKey, sid)
 		c.Set(WebSessionDataCtxKey, data)
+		c.Set(WebSessMgrCtxKey, sessMgr)
 		c.Set(WebPrevFlashErrCtxKey, data.FlashError)
 		c.Set(WebPrevFlashMsgCtxKey, data.FlashMessage)
 		c.Set("enduser.id", data.Email)
 		c.Next()
 	}
+}
+
+func GetWebSessionManager(c *gin.Context) *session.Manager {
+	if v, ok := c.Get(WebSessMgrCtxKey); ok {
+		if m, ok := v.(*session.Manager); ok {
+			return m
+		}
+	}
+	return nil
 }
 
 func GetWebSession(c *gin.Context) (string, *domain.WebSessionData) {
