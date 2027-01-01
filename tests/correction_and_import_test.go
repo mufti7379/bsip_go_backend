@@ -229,4 +229,40 @@ func TestPenyetoranCorrectionAndExcelPreviewConfirm(t *testing.T) {
 	if err != nil || !found || conf.SuccessCount != 1 || conf.DetailCount != 2 || len(inserter.inserted) != 1 {
 		t.Fatalf("ConfirmPenyetoran failed: found=%v res=%+v err=%v", found, conf, err)
 	}
+
+	// 4. TestXLSXRoundTripMultiItem: generated .xlsx with 2 items (including continuation row & Indonesian decimal comma)
+	tpl2Bytes, err := excel.BuildTemplatePenyetoran(excel.PenyetoranTemplateData{
+		KecamatanList:  []string{"Bekasi Barat"},
+		KelurahanByKec: map[string][]string{"Bekasi Barat": {"Jaka Sampurna"}},
+		LapakList:      []domain.Lapak{{ID: 5, NamaLapak: "Lapak Barat", TipeLapak: "BSIP", Domisili: "Bekasi Barat"}},
+		BSUList:        []domain.BSUDetail{{BSU: domain.BSU{ID: 10, NamaBSU: "BSU Patriot"}, NamaKecamatan: "Bekasi Barat", NamaKelurahan: "Jaka Sampurna"}},
+		ProdukList: []domain.Produk{
+			{ID: 1, NamaSampah: "Botol Bersih", JenisSampah: "Anorganik", TipeSampah: "Plastik"},
+			{ID: 2, NamaSampah: "Kardus", JenisSampah: "Anorganik", TipeSampah: "Kertas"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildTemplatePenyetoran (2 items) failed: %v", err)
+	}
+	prevXlsx, err := impSvc.PreviewPenyetoran(ctx, "sess-xlsx", "template.xlsx", tpl2Bytes)
+	if err != nil {
+		t.Fatalf("PreviewPenyetoran xlsx failed: %v", err)
+	}
+	if len(prevXlsx.Events) != 1 || len(prevXlsx.Events[0].Items) != 2 || len(prevXlsx.Gagal) != 0 {
+		t.Fatalf("expected 1 event with 2 items & 0 errors from xlsx template, got events=%+v gagal=%v", prevXlsx.Events, prevXlsx.Gagal)
+	}
+
+	// Continuation row (blank Lapak/BSU/Tanggal on row 3) + comma decimal ("12,5")
+	csvCont := strings.Join([]string{
+		"Kec,Lapak,IdL,Kel,BSU,IdB,Tanggal,Nasabah,Jenis,Tipe,Produk,IdP,Berat,Harga",
+		`Bekasi Barat,Lapak Barat,,Jaka Sampurna,BSU Patriot,,2026-12-01,10,Anorganik,Plastik,Botol Bersih,,"5,5",3000`,
+		`,,,,,,,,Anorganik,Kertas,Kardus,,"12,5","2.000"`,
+	}, "\n")
+	prevCont, err := impSvc.PreviewPenyetoran(ctx, "sess-cont", "cont.csv", []byte(csvCont))
+	if err != nil || len(prevCont.Events) != 1 || len(prevCont.Events[0].Items) != 2 || len(prevCont.Gagal) != 0 {
+		t.Fatalf("continuation row failed: events=%+v gagal=%v err=%v", prevCont.Events, prevCont.Gagal, err)
+	}
+	if prevCont.Events[0].TotalBerat != 18.0 || prevCont.Events[0].TotalTabungan != 41500 {
+		t.Fatalf("expected TotalBerat 18.0 & TotalTabungan 41500, got %+v", prevCont.Events[0])
+	}
 }

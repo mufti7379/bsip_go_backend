@@ -100,6 +100,7 @@ func (s *ImportService) ParseAndGroupPenyetoran(ctx context.Context, filename st
 	var gagal []string
 	groupOrder := make([]string, 0)
 	groups := make(map[string]*repository.ImportPenyetoranEvent)
+	var lastLapakName, lastBsuName, lastTglRaw string
 
 	for i, row := range rows {
 		if i == 0 {
@@ -110,10 +111,17 @@ func (s *ImportService) ParseAndGroupPenyetoran(ctx context.Context, filename st
 		tglRaw := excel.Cell(row, 6)
 		prodName := excel.Cell(row, 10)
 		if lapakName == "" && bsuName == "" && tglRaw == "" && prodName == "" {
+			lastLapakName, lastBsuName, lastTglRaw = "", "", ""
 			continue
 		}
 		if strings.HasPrefix(excel.Cell(row, 0), "***") {
 			continue
+		}
+		// Continuation row: user left Lapak/BSU/Tanggal blank on item #2+ directly below a valid event row
+		if lapakName == "" && bsuName == "" && tglRaw == "" && prodName != "" && lastLapakName != "" {
+			lapakName = lastLapakName
+			bsuName = lastBsuName
+			tglRaw = lastTglRaw
 		}
 
 		baris := fmt.Sprintf("Baris %d", i+1)
@@ -147,13 +155,14 @@ func (s *ImportService) ParseAndGroupPenyetoran(ctx context.Context, filename st
 			continue
 		}
 
-		berat, _ := strconv.ParseFloat(excel.Cell(row, 12), 64)
+		berat := excel.ParseNumber(excel.Cell(row, 12))
 		if berat <= 0 {
 			gagal = append(gagal, fmt.Sprintf("%s: Berat harus lebih dari 0.", baris))
 			continue
 		}
-		hargaInput, _ := strconv.ParseFloat(excel.Cell(row, 13), 64)
+		hargaInput := excel.ParseRupiah(excel.Cell(row, 13))
 		nasabah, _ := strconv.Atoi(excel.Cell(row, 7))
+		lastLapakName, lastBsuName, lastTglRaw = lapakName, bsuName, tglRaw
 
 		key := fmt.Sprintf("%d_%d_%s", lapak.ID, bsu.ID, tgl)
 		ev, exists := groups[key]

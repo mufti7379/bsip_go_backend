@@ -853,11 +853,16 @@
                         }
                         var evs = res.events || [];
                         var gagal = res.gagal || [];
+                        var totalItems = evs.reduce((acc, ev) => acc + (ev.items || []).length, 0);
                         var errHtml = gagal.length ? `<div class="alert alert-warning"><strong>${gagal.length} baris dilewati:</strong><ul class="mb-0 mt-1 small">${gagal.slice(0, 20).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
-                        var tblHtml = evs.length ? `<div class="table-responsive"><table class="table table-sm table-bordered"><thead class="table-light"><tr><th>No</th><th>Tanggal</th><th>BSU</th><th>Lapak</th><th class="text-center">Item</th><th class="text-end">Total Berat</th><th class="text-end">Total Tabungan</th></tr></thead><tbody>${evs.map((ev, i) => `<tr><td class="text-center">${i+1}</td><td>${esc(ev.tgl || ev.tgl_penimbangan || '-')}</td><td>${esc(ev.nama_bsu)}</td><td>${esc(ev.nama_lapak || '-')}</td><td class="text-center">${(ev.items || []).length}</td><td class="text-end">${fmtNum(ev.total_berat, 2)} Kg</td><td class="text-end">Rp ${fmtNum(ev.total_tabungan, 0)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="alert alert-info mb-0">Tidak ada event valid yang siap diimport.</div>';
+                        var tblHtml = evs.length ? `<div class="table-responsive"><table class="table table-sm table-bordered align-middle"><thead class="table-light"><tr><th class="text-center">No</th><th>Tanggal</th><th>BSU</th><th>Lapak</th><th class="text-center">Item</th><th class="text-end">Total Berat</th><th class="text-end">Total Tabungan</th></tr></thead><tbody>${evs.map((ev, i) => {
+                            var items = ev.items || [];
+                            var subRows = items.map(it => `<tr><td>${esc(it.nama_produk || '-')}</td><td class="text-end">${fmtNum(it.berat, 2)} Kg</td><td class="text-end">Rp ${fmtNum(it.harga_saat_ini, 0)}</td><td class="text-end fw-semibold">Rp ${fmtNum(it.subtotal_harga, 0)}</td></tr>`).join('');
+                            return `<tr><td class="text-center">${i+1}</td><td>${esc(ev.tgl || ev.tgl_penimbangan || '-')}</td><td>${esc(ev.nama_bsu)}</td><td>${esc(ev.nama_lapak || '-')}</td><td class="text-center"><span class="badge bg-info text-dark">${items.length} item</span></td><td class="text-end fw-semibold">${fmtNum(ev.total_berat, 2)} Kg</td><td class="text-end fw-semibold text-success">Rp ${fmtNum(ev.total_tabungan, 0)}</td></tr><tr><td colspan="7" class="p-2 bg-light"><table class="table table-xs table-sm table-borderless mb-0 small"><thead class="text-muted"><tr><th>Produk / Barang</th><th class="text-end">Berat</th><th class="text-end">Harga/Kg</th><th class="text-end">Subtotal</th></tr></thead><tbody>${subRows}</tbody></table></td></tr>`;
+                        }).join('')}</tbody></table></div>` : '<div class="alert alert-info mb-0">Tidak ada event valid yang siap diimport.</div>';
                         var btnCf = document.getElementById('btn-konfirmasi-import');
                         if (btnCf) btnCf.disabled = evs.length === 0;
-                        bodyEl.innerHTML = `<p class="mb-2">Siap mengimport <strong>${evs.length}</strong> event penyetoran.</p>${errHtml}${tblHtml}`;
+                        bodyEl.innerHTML = `<div class="alert alert-success py-2 mb-2">Siap mengimport <strong>${evs.length}</strong> event penyetoran (<strong>${totalItems}</strong> barang/item).</div>${errHtml}${tblHtml}`;
                     }).catch(() => { bodyEl.innerHTML = '<div class="alert alert-danger mb-0">Gagal menghubungi server preview import.</div>'; });
                 };
             }
