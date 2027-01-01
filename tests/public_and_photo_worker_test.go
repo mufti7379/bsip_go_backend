@@ -272,14 +272,19 @@ func TestPublicStatsSeparates2026And2027(t *testing.T) {
 	if len(allStats.DaftarTahun) != 2 || allStats.DaftarTahun[0] != 2026 || allStats.DaftarTahun[1] != 2027 {
 		t.Fatalf("unexpected daftar_tahun: %+v", allStats.DaftarTahun)
 	}
-	if allStats.PemilahanSampahPerTahun["2026"].TotalKg != 1500.5 || allStats.PemilahanSampahPerTahun["2027"].TotalKg != 320.25 {
+	if len(allStats.PemilahanSampahPerTahun) != 2 ||
+		allStats.PemilahanSampahPerTahun[0].Tahun != 2026 || allStats.PemilahanSampahPerTahun[0].TotalKg != 1500.5 ||
+		allStats.PemilahanSampahPerTahun[1].Tahun != 2027 || allStats.PemilahanSampahPerTahun[1].TotalKg != 320.25 {
 		t.Fatalf("2026 & 2027 pemilahan leaked/merged: %+v", allStats.PemilahanSampahPerTahun)
 	}
-	if len(allStats.BSUAktifBulananPerTahun["2026"]) != 12 || allStats.BSUAktifBulananPerTahun["2026"][11].JumlahBSUAktif != 15 {
-		t.Fatalf("unexpected 2026 monthly series: %+v", allStats.BSUAktifBulananPerTahun["2026"])
+	if len(allStats.BSUAktifBulananPerTahun) != 2 ||
+		allStats.BSUAktifBulananPerTahun[0].Tahun != 2026 || len(allStats.BSUAktifBulananPerTahun[0].Bulanan) != 12 ||
+		allStats.BSUAktifBulananPerTahun[0].Bulanan[11].JumlahBSUAktif != 15 {
+		t.Fatalf("unexpected 2026 monthly series: %+v", allStats.BSUAktifBulananPerTahun)
 	}
-	if len(allStats.BSUAktifBulananPerTahun["2027"]) != 12 || allStats.BSUAktifBulananPerTahun["2027"][0].JumlahBSUAktif != 6 {
-		t.Fatalf("unexpected 2027 monthly series: %+v", allStats.BSUAktifBulananPerTahun["2027"])
+	if allStats.BSUAktifBulananPerTahun[1].Tahun != 2027 || len(allStats.BSUAktifBulananPerTahun[1].Bulanan) != 12 ||
+		allStats.BSUAktifBulananPerTahun[1].Bulanan[0].JumlahBSUAktif != 6 {
+		t.Fatalf("unexpected 2027 monthly series: %+v", allStats.BSUAktifBulananPerTahun)
 	}
 
 	// 2. Filtered to ?tahun=2026: zero 2027 data mixed in!

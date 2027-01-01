@@ -31,15 +31,15 @@ func parseCoord(raw string) (float64, bool) {
 }
 
 type PublicStatsResponse struct {
-	Tahun                   *int                               `json:"tahun,omitempty"`
-	DaftarTahun             []int                              `json:"daftar_tahun"`
-	Ringkasan               PublicStatsRingkasan               `json:"ringkasan"`
-	ReduksiSampahPerTahun   []PublicReduksiTahunan             `json:"reduksi_sampah_per_tahun"`
-	TotalReduksiKg          float64                            `json:"total_reduksi_kg"`
-	PemilahanSampah         PublicPemilahanSampah              `json:"pemilahan_sampah"`
-	PemilahanSampahPerTahun map[string]PublicPemilahanSampah   `json:"pemilahan_sampah_per_tahun"`
-	BSUAktifBulanan         []PublicBSUAktifBulanan            `json:"bsu_aktif_bulanan"`
-	BSUAktifBulananPerTahun map[string][]PublicBSUAktifBulanan `json:"bsu_aktif_bulanan_per_tahun"`
+	Tahun                   *int                       `json:"tahun,omitempty"`
+	DaftarTahun             []int                      `json:"daftar_tahun"`
+	Ringkasan               PublicStatsRingkasan       `json:"ringkasan"`
+	ReduksiSampahPerTahun   []PublicReduksiTahunan     `json:"reduksi_sampah_per_tahun"`
+	TotalReduksiKg          float64                    `json:"total_reduksi_kg"`
+	PemilahanSampah         PublicPemilahanSampah      `json:"pemilahan_sampah"`
+	PemilahanSampahPerTahun []PublicPemilahanTahunan   `json:"pemilahan_sampah_per_tahun"`
+	BSUAktifBulanan         []PublicBSUAktifBulanan    `json:"bsu_aktif_bulanan"`
+	BSUAktifBulananPerTahun []PublicBSUAktifTahunan    `json:"bsu_aktif_bulanan_per_tahun"`
 }
 
 type PublicStatsRingkasan struct {
@@ -59,8 +59,14 @@ type PublicReduksiTahunan struct {
 }
 
 type PublicPemilahanSampah struct {
-	TotalKg  float64                  `json:"total_kg"`
-	Kategori []PublicPemilahanItem    `json:"kategori"`
+	TotalKg  float64               `json:"total_kg"`
+	Kategori []PublicPemilahanItem `json:"kategori"`
+}
+
+type PublicPemilahanTahunan struct {
+	Tahun    int                   `json:"tahun"`
+	TotalKg  float64               `json:"total_kg"`
+	Kategori []PublicPemilahanItem `json:"kategori"`
 }
 
 type PublicPemilahanItem struct {
@@ -75,6 +81,11 @@ type PublicBSUAktifBulanan struct {
 	Bulan          int    `json:"bulan"`
 	BulanLabel     string `json:"bulan_label"`
 	JumlahBSUAktif int    `json:"jumlah_bsu_aktif"`
+}
+
+type PublicBSUAktifTahunan struct {
+	Tahun   int                     `json:"tahun"`
+	Bulanan []PublicBSUAktifBulanan `json:"bulanan"`
 }
 
 type PublicBSUMapPoint struct {
@@ -313,7 +324,7 @@ func (r *MySQLPublicStatsRepo) ComputePublicStatsForYear(ctx context.Context, fi
 	}
 	pemRows.Close()
 
-	pemPerTahun := make(map[string]PublicPemilahanSampah, len(daftarTahun))
+	pemPerTahun := make([]PublicPemilahanTahunan, 0, len(daftarTahun))
 	for _, yr := range daftarTahun {
 		if filterTahun > 0 && yr != filterTahun {
 			continue
@@ -322,7 +333,12 @@ func (r *MySQLPublicStatsRepo) ComputePublicStatsForYear(ctx context.Context, fi
 		if m == nil {
 			m = map[string]float64{"organik": 0, "daur_ulang": 0, "residu": 0, "b3": 0}
 		}
-		pemPerTahun[strconv.Itoa(yr)] = buildPemilahanStruct(m)
+		built := buildPemilahanStruct(m)
+		pemPerTahun = append(pemPerTahun, PublicPemilahanTahunan{
+			Tahun:    yr,
+			TotalKg:  built.TotalKg,
+			Kategori: built.Kategori,
+		})
 	}
 	var pemilahan PublicPemilahanSampah
 	if filterTahun > 0 {
@@ -331,7 +347,13 @@ func (r *MySQLPublicStatsRepo) ComputePublicStatsForYear(ctx context.Context, fi
 			m = map[string]float64{"organik": 0, "daur_ulang": 0, "residu": 0, "b3": 0}
 		}
 		pemilahan = buildPemilahanStruct(m)
-		pemPerTahun[strconv.Itoa(filterTahun)] = pemilahan
+		if len(pemPerTahun) == 0 {
+			pemPerTahun = append(pemPerTahun, PublicPemilahanTahunan{
+				Tahun:    filterTahun,
+				TotalKg:  pemilahan.TotalKg,
+				Kategori: pemilahan.Kategori,
+			})
+		}
 	} else {
 		pemilahan = buildPemilahanStruct(beratAll)
 	}
@@ -351,18 +373,26 @@ func (r *MySQLPublicStatsRepo) ComputePublicStatsForYear(ctx context.Context, fi
 		return months
 	}
 
-	bulananPerTahun := make(map[string][]PublicBSUAktifBulanan, len(daftarTahun))
+	bulananPerTahun := make([]PublicBSUAktifTahunan, 0, len(daftarTahun))
 	for _, yr := range daftarTahun {
 		if filterTahun > 0 && yr != filterTahun {
 			continue
 		}
-		bulananPerTahun[strconv.Itoa(yr)] = buildYearMonths(yr)
+		bulananPerTahun = append(bulananPerTahun, PublicBSUAktifTahunan{
+			Tahun:   yr,
+			Bulanan: buildYearMonths(yr),
+		})
 	}
 
 	var bulanan []PublicBSUAktifBulanan
 	if filterTahun > 0 {
 		bulanan = buildYearMonths(filterTahun)
-		bulananPerTahun[strconv.Itoa(filterTahun)] = bulanan
+		if len(bulananPerTahun) == 0 {
+			bulananPerTahun = append(bulananPerTahun, PublicBSUAktifTahunan{
+				Tahun:   filterTahun,
+				Bulanan: bulanan,
+			})
+		}
 	} else {
 		// Default bsu_aktif_bulanan: 12 bulan terakhir (zero-filled) untuk kompatibilitas landing page
 		firstOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())

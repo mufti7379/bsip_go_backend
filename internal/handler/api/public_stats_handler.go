@@ -82,13 +82,13 @@ func (h *PublicStatsHandler) Stats(c *gin.Context) {
 		data.PemilahanSampah.Kategori = []repository.PublicPemilahanItem{}
 	}
 	if data.PemilahanSampahPerTahun == nil {
-		data.PemilahanSampahPerTahun = map[string]repository.PublicPemilahanSampah{}
+		data.PemilahanSampahPerTahun = []repository.PublicPemilahanTahunan{}
 	}
 	if data.BSUAktifBulanan == nil {
 		data.BSUAktifBulanan = []repository.PublicBSUAktifBulanan{}
 	}
 	if data.BSUAktifBulananPerTahun == nil {
-		data.BSUAktifBulananPerTahun = map[string][]repository.PublicBSUAktifBulanan{}
+		data.BSUAktifBulananPerTahun = []repository.PublicBSUAktifTahunan{}
 	}
 
 	if b, err := json.Marshal(data); err == nil {
