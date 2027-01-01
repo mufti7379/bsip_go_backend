@@ -22,9 +22,24 @@ func NewMySQLHargaRepo(db *sql.DB) *MySQLHargaRepo {
 	return &MySQLHargaRepo{db: db}
 }
 
+func normalizeProdukKey(name string) string {
+	return strings.ToLower(strings.TrimSpace(name))
+}
+
+// normalizeProdukCompact collapses whitespace and spaces around slashes so
+// "Injek / Mainan" still resolves to "Injek/Mainan" when exact lookup misses.
+func normalizeProdukCompact(name string) string {
+	fields := strings.Fields(strings.ToLower(strings.TrimSpace(name)))
+	s := strings.Join(fields, " ")
+	s = strings.ReplaceAll(s, " / ", "/")
+	s = strings.ReplaceAll(s, " /", "/")
+	s = strings.ReplaceAll(s, "/ ", "/")
+	return s
+}
+
 func (r *MySQLHargaRepo) GetLatestPrices(ctx context.Context, bsuID int64, asOfDate string) (map[string]int, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT p.nama_sampah, h.harga
+		SELECT COALESCE(p.nama_sampah, ''), h.harga
 		FROM m_harga h
 		JOIN m_produk p ON p.id = h.id_produk
 		INNER JOIN (
@@ -52,6 +67,9 @@ func (r *MySQLHargaRepo) GetLatestPrices(ctx context.Context, bsuID int64, asOfD
 		if err := rows.Scan(&nama, &harga); err != nil {
 			return nil, err
 		}
+		if strings.TrimSpace(nama) == "" {
+			continue
+		}
 		res[nama] = harga
 	}
 	return res, rows.Err()
@@ -62,7 +80,7 @@ func (r *MySQLHargaRepo) GetLatestPrices(ctx context.Context, bsuID int64, asOfD
 // effective dates (e.g. phone/server clock skew or backdated entry after initial price setup).
 func (r *MySQLHargaRepo) GetEffectivePricesWithFallback(ctx context.Context, bsuID int64, tglPenimbangan string) (map[string]int, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT p.nama_sampah, h.harga
+		SELECT COALESCE(p.nama_sampah, ''), h.harga
 		FROM m_harga h
 		JOIN m_produk p ON p.id = h.id_produk
 		INNER JOIN (
@@ -90,6 +108,9 @@ func (r *MySQLHargaRepo) GetEffectivePricesWithFallback(ctx context.Context, bsu
 		if err := rows.Scan(&nama, &harga); err != nil {
 			return nil, err
 		}
+		if strings.TrimSpace(nama) == "" {
+			continue
+		}
 		res[nama] = harga
 	}
 	return res, rows.Err()
@@ -107,11 +128,13 @@ func (r *MySQLHargaRepo) UpsertTodayPrices(ctx context.Context, bsuID int64, tod
 	defer func() { _ = tx.Rollback() }()
 
 	// 1. Load all product names -> IDs in ONE query (eliminates N per-item SELECTs).
-	prodRows, err := tx.QueryContext(ctx, `SELECT id, nama_sampah FROM m_produk`)
+	// Use COALESCE because m_produk.nama_sampah is nullable in MySQL schema.
+	prodRows, err := tx.QueryContext(ctx, `SELECT id, COALESCE(nama_sampah, '') FROM m_produk`)
 	if err != nil {
 		return err
 	}
 	prodByNorm := make(map[string]int64, 128)
+	prodByCompact := make(map[string]int64, 128)
 	for prodRows.Next() {
 		var id int64
 		var nama string
@@ -119,7 +142,12 @@ func (r *MySQLHargaRepo) UpsertTodayPrices(ctx context.Context, bsuID int64, tod
 			prodRows.Close()
 			return err
 		}
-		prodByNorm[strings.ToLower(strings.TrimSpace(nama))] = id
+		norm := normalizeProdukKey(nama)
+		if norm == "" {
+			continue
+		}
+		prodByNorm[norm] = id
+		prodByCompact[normalizeProdukCompact(nama)] = id
 	}
 	if err := prodRows.Err(); err != nil {
 		prodRows.Close()
@@ -130,7 +158,10 @@ func (r *MySQLHargaRepo) UpsertTodayPrices(ctx context.Context, bsuID int64, tod
 	// Map submitted product names -> canonical produkID -> price.
 	priceByProd := make(map[int64]int, len(prices))
 	for namaSampah, harga := range prices {
-		pid, ok := prodByNorm[strings.ToLower(strings.TrimSpace(namaSampah))]
+		pid, ok := prodByNorm[normalizeProdukKey(namaSampah)]
+		if !ok {
+			pid, ok = prodByCompact[normalizeProdukCompact(namaSampah)]
+		}
 		if !ok {
 			continue
 		}

@@ -151,15 +151,28 @@ func New(d Dependencies) *gin.Engine {
 		r.GET("/auth/verify/:token", d.WebBSU.VerifyActivation)
 	}
 
+	var corsOrigins []string
+	if d.Cfg != nil {
+		corsOrigins = d.Cfg.CORSAllowedOrigins
+	}
+	pubCors := middleware.PublicCORS(corsOrigins)
+	mobileCors := middleware.MobileCORS(corsOrigins)
+
+	// Handle CORS preflight across all /api/* routes (including mobile endpoints
+	// such as /api/login and /api/harga for Flutter Web dev/localhost).
+	r.OPTIONS("/api/*path", func(c *gin.Context) {
+		if strings.HasPrefix(c.Request.URL.Path, "/api/public/") {
+			pubCors(c)
+			return
+		}
+		mobileCors(c)
+	})
+
 	if d.PublicStats != nil {
-		pubCors := middleware.PublicCORS(d.Cfg.CORSAllowedOrigins)
 		pubIP := middleware.PublicIPAllowlist(d.Cfg.PublicAPIAllowedIPs, d.Cfg.PublicAPIKey)
 		r.GET("/api/public/stats", pubCors, pubIP, d.PublicStats.Stats)
-		r.OPTIONS("/api/public/stats", pubCors)
 		r.GET("/api/public/bsu-map", pubCors, pubIP, d.PublicStats.BSUMap)
-		r.OPTIONS("/api/public/bsu-map", pubCors)
-		r.GET("/api/banner", pubCors, d.PublicStats.Banner)
-		r.OPTIONS("/api/banner", pubCors)
+		r.GET("/api/banner", mobileCors, d.PublicStats.Banner)
 	}
 
 	// ========================================================================
@@ -356,11 +369,11 @@ func New(d Dependencies) *gin.Engine {
 	// 7. MOBILE API ROUTES (JWT HS256)
 	// ========================================================================
 	if d.MobileAuth != nil {
-		r.POST("/api/login", d.MobileAuth.Login)
+		r.POST("/api/login", mobileCors, d.MobileAuth.Login)
 	}
 
 	if d.BSUAuthRepo != nil {
-		apiAuth := r.Group("/api", middleware.JWTAuth(d.Cfg.JWTSecret, d.BSUAuthRepo))
+		apiAuth := r.Group("/api", mobileCors, middleware.JWTAuth(d.Cfg.JWTSecret, d.BSUAuthRepo))
 		if d.MobileAuth != nil {
 			apiAuth.GET("/profile", d.MobileAuth.Profile)
 			apiAuth.POST("/profile", d.MobileAuth.UpdateProfile)

@@ -288,30 +288,99 @@ func TestMySQLHargaRepoBatchedUpsert(t *testing.T) {
 
 	repo := repository.NewMySQLHargaRepo(sqlDB)
 	mock.ExpectBegin()
-	mock.ExpectQuery("SELECT id, nama_sampah FROM m_produk").WillReturnRows(
+	mock.ExpectQuery("SELECT id, COALESCE\\(nama_sampah, ''\\) FROM m_produk").WillReturnRows(
 		sqlmock.NewRows([]string{"id", "nama_sampah"}).
 			AddRow(5, "Sisa Makanan").
+			AddRow(18, "Injek/Mainan").
 			AddRow(21, "HDPE").
-			AddRow(23, "Kardus"),
+			AddRow(23, "Kardus").
+			AddRow(99, ""), // empty/coalesced NULL nama_sampah skipped cleanly
 	)
 	mock.ExpectQuery("SELECT id_produk, DATE_FORMAT\\(berlaku_dari").WillReturnRows(
 		sqlmock.NewRows([]string{"id_produk", "tgl"}).
-			AddRow(5, "2027-01-01"), // Sisa Makanan already exists today -> UPDATE; HDPE & Kardus -> batch INSERT
+			AddRow(5, "2027-01-01"), // Sisa Makanan already exists today -> UPDATE; rest -> batch INSERT
 	)
 	mock.ExpectExec("UPDATE m_harga SET harga = CASE id_produk").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO m_harga").WillReturnResult(sqlmock.NewResult(1, 2))
+	mock.ExpectExec("INSERT INTO m_harga").WillReturnResult(sqlmock.NewResult(1, 3))
 	mock.ExpectCommit()
 
 	err = repo.UpsertTodayPrices(context.Background(), 10, "2027-01-01", map[string]int{
-		"Sisa Makanan": 750,
-		"Hdpe":         3500, // lowercase/mixed case matches "HDPE"
-		"Kardus":       2000,
-		"Unknown Item": 9999, // ignored cleanly
+		"Sisa Makanan":   750,
+		"Injek / Mainan": 1200, // spaced slash matches "Injek/Mainan"
+		"Hdpe":           3500, // lowercase/mixed case matches "HDPE"
+		"Kardus":         2000,
+		"Unknown Item":   9999, // ignored cleanly
 	})
 	if err != nil {
 		t.Fatalf("UpsertTodayPrices batched failed: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet sqlmock expectations: %v", err)
+	}
+}
+
+func TestMobileAPICORSPreflightForLocalhostFlutterWeb(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := &config.Config{
+		BaseURL:            "https://akun.bsi-patriot.id",
+		JWTSecret:          "cors-test-secret",
+		CORSAllowedOrigins: []string{"https://bsi-patriot.id"},
+	}
+	tok := makeTestJWT(cfg.JWTSecret, 10)
+	bsuAuth := newMemBSUAuthRepo(&domain.BSU{ID: 10, IsActive: 1, Token: &tok})
+	hargaRepo := newMemHargaRepo()
+
+	r := router.New(router.Dependencies{
+		Cfg:         cfg,
+		BSUAuthRepo: bsuAuth,
+		MobileHarga: apiHandler.NewHargaHandler(service.NewHargaService(hargaRepo)),
+	})
+
+	origin := "http://localhost:50528"
+
+	// 1. Preflight OPTIONS /api/harga and /api/login must return 204 with CORS headers
+	for _, p := range []string{"/api/login", "/api/harga", "/api/banner"} {
+		req := httptest.NewRequest(http.MethodOptions, p, nil)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+		req.Header.Set("Access-Control-Request-Headers", "authorization, content-type")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("OPTIONS %s expected 204, got %d", p, w.Code)
+		}
+		if got := w.Header().Get("Access-Control-Allow-Origin"); got != origin {
+			t.Fatalf("OPTIONS %s expected ACAO %q, got %q", p, origin, got)
+		}
+		if !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "Authorization") {
+			t.Fatalf("OPTIONS %s missing Authorization in ACAH: %q", p, w.Header().Get("Access-Control-Allow-Headers"))
+		}
+	}
+
+	// 2. Actual POST /api/harga from Flutter Web origin returns 201 + ACAO header
+	body, _ := json.Marshal(map[string]any{
+		"id_bsu": 10,
+		"harga":  map[string]int{"Sisa Makanan": 1500},
+	})
+	reqPost := httptest.NewRequest(http.MethodPost, "/api/harga", bytes.NewReader(body))
+	reqPost.Header.Set("Origin", origin)
+	reqPost.Header.Set("Content-Type", "application/json")
+	reqPost.Header.Set("Authorization", "Bearer "+tok)
+	wPost := httptest.NewRecorder()
+	r.ServeHTTP(wPost, reqPost)
+	if wPost.Code != http.StatusCreated {
+		t.Fatalf("POST /api/harga expected 201, got %d body=%s", wPost.Code, wPost.Body.String())
+	}
+	if got := wPost.Header().Get("Access-Control-Allow-Origin"); got != origin {
+		t.Fatalf("POST /api/harga expected ACAO %q, got %q", origin, got)
+	}
+
+	// 3. /api/public/* preflight MUST still reject unknown localhost origin (no ACAO)
+	reqPub := httptest.NewRequest(http.MethodOptions, "/api/public/stats", nil)
+	reqPub.Header.Set("Origin", origin)
+	wPub := httptest.NewRecorder()
+	r.ServeHTTP(wPub, reqPub)
+	if got := wPub.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("OPTIONS /api/public/stats should not allow localhost origin, got %q", got)
 	}
 }
