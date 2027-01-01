@@ -216,9 +216,9 @@ func TestPenyetoranCorrectionAndExcelPreviewConfirm(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PreviewPenyetoran failed: %v", err)
 	}
-	// Row 1 & 2 merge into 1 event (same lapak+bsu+date); Row 3 (cross-kecamatan lapak) is now allowed as a 2nd event
-	if len(prev.Events) != 2 || len(prev.Gagal) != 0 {
-		t.Fatalf("expected 2 valid grouped events & 0 errors, got events=%d gagal=%v", len(prev.Events), prev.Gagal)
+	// Row 1 & 2 merge into 1 event (same lapak+bsu+date); Row 3 fails cross-kecamatan validation!
+	if len(prev.Events) != 1 || len(prev.Gagal) != 1 {
+		t.Fatalf("expected 1 valid grouped event & 1 cross-kecamatan error, got events=%d gagal=%v", len(prev.Events), prev.Gagal)
 	}
 	// Botol Bersih fell back to m_harga (3000), Kardus used input (2000) -> 5*3000 + 4*2000 = 23000
 	if prev.Events[0].TotalBerat != 9.0 || prev.Events[0].TotalTabungan != 23000 {
@@ -226,7 +226,7 @@ func TestPenyetoranCorrectionAndExcelPreviewConfirm(t *testing.T) {
 	}
 
 	conf, found, err := impSvc.ConfirmPenyetoran(ctx, "sess-123")
-	if err != nil || !found || conf.SuccessCount != 2 || conf.DetailCount != 3 || len(inserter.inserted) != 2 {
+	if err != nil || !found || conf.SuccessCount != 1 || conf.DetailCount != 2 || len(inserter.inserted) != 1 {
 		t.Fatalf("ConfirmPenyetoran failed: found=%v res=%+v err=%v", found, conf, err)
 	}
 }
