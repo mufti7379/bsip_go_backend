@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -173,6 +174,103 @@ func (h *BSUHandler) Deactivate(c *gin.Context) {
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
 	_ = h.repo.SetBSUActive(c.Request.Context(), id, 0, true)
 	sess.FlashMessage = "BSU berhasil dinonaktifkan."
+	_, _ = h.sessMgr.Save(c, sid, sess)
+	c.Redirect(http.StatusFound, "/manage/bsu")
+}
+
+// BulkStatus handles POST /manage/bsu/bulk-status to activate or deactivate multiple BSUs at once.
+func (h *BSUHandler) BulkStatus(c *gin.Context) {
+	sid, sess := middleware.GetWebSession(c)
+	isAJAX := strings.EqualFold(c.GetHeader("X-Requested-With"), "XMLHttpRequest")
+
+	action := strings.ToLower(strings.TrimSpace(c.PostForm("action")))
+	var active int
+	var clearSession bool
+	var successVerb string
+	switch action {
+	case "activate":
+		active = 1
+		clearSession = false
+		successVerb = "diaktifkan kembali"
+	case "deactivate":
+		active = 0
+		clearSession = true
+		successVerb = "dinonaktifkan"
+	default:
+		msg := "Aksi status BSU tidak valid."
+		if isAJAX {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"status": "error", "message": msg})
+			return
+		}
+		sess.FlashError = msg
+		_, _ = h.sessMgr.Save(c, sid, sess)
+		c.Redirect(http.StatusFound, "/manage/bsu")
+		return
+	}
+
+	rawVals := append([]string{}, c.PostFormArray("ids[]")...)
+	rawVals = append(rawVals, c.PostFormArray("ids")...)
+	seen := make(map[int64]struct{}, len(rawVals))
+	ids := make([]int64, 0, len(rawVals))
+	for _, raw := range rawVals {
+		for _, part := range strings.Split(raw, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			id, err := strconv.ParseInt(part, 10, 64)
+			if err != nil || id <= 0 {
+				continue
+			}
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
+	}
+
+	if len(ids) == 0 {
+		msg := "Pilih minimal satu BSU terlebih dahulu."
+		if isAJAX {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"status": "error", "message": msg})
+			return
+		}
+		sess.FlashError = msg
+		_, _ = h.sessMgr.Save(c, sid, sess)
+		c.Redirect(http.StatusFound, "/manage/bsu")
+		return
+	}
+
+	var err error
+	if bulkRepo, ok := h.repo.(repository.BSUBulkStatusUpdater); ok {
+		_, err = bulkRepo.SetBSUActiveBulk(c.Request.Context(), ids, active, clearSession)
+	} else {
+		for _, id := range ids {
+			if e := h.repo.SetBSUActive(c.Request.Context(), id, active, clearSession); e != nil {
+				err = e
+				break
+			}
+		}
+	}
+	if err != nil {
+		msg := "Gagal memperbarui status BSU terpilih."
+		if isAJAX {
+			c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": msg})
+			return
+		}
+		sess.FlashError = msg
+		_, _ = h.sessMgr.Save(c, sid, sess)
+		c.Redirect(http.StatusFound, "/manage/bsu")
+		return
+	}
+
+	msg := fmt.Sprintf("%d BSU berhasil %s.", len(ids), successVerb)
+	if isAJAX {
+		c.JSON(http.StatusOK, gin.H{"status": "success", "count": len(ids), "message": msg})
+		return
+	}
+	sess.FlashMessage = msg
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/bsu")
 }

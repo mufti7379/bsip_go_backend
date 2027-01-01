@@ -288,6 +288,7 @@ func New(d Dependencies) *gin.Engine {
 		bsuGroup.POST("/save", d.WebBSU.Save)
 		bsuGroup.POST("/activate/:id", d.WebBSU.Activate)
 		bsuGroup.POST("/deactivate/:id", d.WebBSU.Deactivate)
+		bsuGroup.POST("/bulk-status", d.WebBSU.BulkStatus)
 		bsuGroup.POST("/delete/:id", d.WebBSU.Delete)
 	}
 

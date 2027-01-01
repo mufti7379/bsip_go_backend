@@ -44,9 +44,9 @@
                 <div class="col-xl-12">
                     <div class="card">
                         <div class="card-body">
-                            <!-- FILTER WILAYAH -->
+                            <!-- FILTER WILAYAH & STATUS -->
                             <div class="row mb-3 align-items-end g-2">
-                                <div class="col-md-3">
+                                <div class="col-md-2">
                                     <label class="form-label font-size-13 text-muted">Kecamatan:</label>
                                     <select id="filter-kecamatan" class="form-select form-select-sm">
                                         <option value="">-- Semua Kecamatan --</option>
@@ -59,10 +59,18 @@
                                         <option value="">-- Semua Kelurahan --</option>
                                     </select>
                                 </div>
-                                <div class="col-md-3">
+                                <div class="col-md-2">
                                     <label class="form-label font-size-13 text-muted">RW:</label>
                                     <select id="filter-rw" class="form-select form-select-sm">
                                         <option value="">-- Semua RW --</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label font-size-13 text-muted">Status:</label>
+                                    <select id="filter-status" class="form-select form-select-sm">
+                                        <option value="">-- Semua Status --</option>
+                                        <option value="1">Aktif</option>
+                                        <option value="0">Non-aktif</option>
                                     </select>
                                 </div>
                                 <div class="col-md-3 d-flex gap-1">
@@ -71,10 +79,40 @@
                                 </div>
                             </div>
 
+                            <!-- BULK ACTION TOOLBAR -->
+                            <div id="bulk-bsu-toolbar" class="alert alert-light border d-none mb-3 py-2 px-3">
+                                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                    <div class="d-flex align-items-center flex-wrap gap-2">
+                                        <span class="badge bg-primary font-size-13" id="bsu-selected-count">0 BSU dipilih</span>
+                                        <small class="text-muted" id="bsu-selected-breakdown"></small>
+                                        <button type="button" id="btn-bulk-select-all" class="btn btn-link btn-sm p-0 text-decoration-none">Pilih semua hasil filter</button>
+                                    </div>
+                                    <div class="d-flex align-items-center flex-wrap gap-2">
+                                        <button type="button" id="btn-bulk-activate" class="btn btn-success btn-sm">
+                                            <i class="ri-check-double-line align-middle me-1"></i> Aktifkan Terpilih
+                                        </button>
+                                        <button type="button" id="btn-bulk-deactivate" class="btn btn-secondary btn-sm">
+                                            <i class="ri-forbid-line align-middle me-1"></i> Non-aktifkan Terpilih
+                                        </button>
+                                        <button type="button" id="btn-bulk-clear" class="btn btn-light btn-sm border">
+                                            Batal Pilih
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <form id="form-bulk-bsu" action="/manage/bsu/bulk-status" method="POST" class="d-none">
+                                <input type="hidden" name="etos_csrf_token" id="bulk-bsu-csrf" value="{{.csrf_token}}">
+                                <input type="hidden" name="action" id="bulk-bsu-action" value="">
+                                <div id="bulk-bsu-ids-wrap"></div>
+                            </form>
+
                             <div class="table-responsive">
                                 <table id="datatable-bsu" class="table table-hover table-centered nowrap" style="width: 100%;">
                                     <thead class="table-light">
                                         <tr>
+                                            <th class="text-center" style="width: 36px;">
+                                                <input type="checkbox" id="check-all-bsu" class="form-check-input" title="Pilih semua di halaman ini" aria-label="Pilih semua BSU di halaman ini">
+                                            </th>
                                             <th>No</th>
                                             <th>Nama BSU</th>
                                             <th>SK</th>
@@ -88,7 +126,10 @@
                                     </thead>
                                     <tbody>
                                         {{range $i, $row := .bsu}}
-                                        <tr data-kecamatan="{{$row.NamaKecamatan}}" data-kelurahan="{{$row.NamaKelurahan}}" data-rw="{{$row.NamaRW}}">
+                                        <tr data-kecamatan="{{$row.NamaKecamatan}}" data-kelurahan="{{$row.NamaKelurahan}}" data-rw="{{$row.NamaRW}}" data-active="{{$row.IsActive}}">
+                                            <td class="text-center">
+                                                <input type="checkbox" class="form-check-input bsu-row-check" value="{{$row.ID}}" data-active="{{$row.IsActive}}" aria-label="Pilih {{$row.NamaBSU}}">
+                                            </td>
                                             <td>{{inc $i}}</td>
                                             <td class="fw-semibold">{{$row.NamaBSU}}</td>
                                             <td>{{if $row.SK}}{{$row.SK}}{{else}}-{{end}}</td>
@@ -506,9 +547,144 @@ $(document).ready(function () {
     var dt = $('#datatable-bsu').DataTable({
         responsive: false, autoWidth: false, pageLength: 25,
         lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
+        order: [[1, 'asc']],
+        columnDefs: [
+            { targets: [0, 9], orderable: false, searchable: false }
+        ],
         language: { search: '', searchPlaceholder: 'Cari BSU...', lengthMenu: 'Tampilkan _MENU_', info: 'Menampilkan _START_–_END_ dari _TOTAL_', paginate: { previous: '<i class="mdi mdi-chevron-left"></i>', next: '<i class="mdi mdi-chevron-right"></i>' } }
     });
     if (typeof attachPageJump === 'function') attachPageJump(dt);
+
+    // Checklist multi-select across DataTables pages & filters
+    var selectedBsuMap = new Map();
+
+    function syncBulkToolbar() {
+        var count = selectedBsuMap.size;
+        var $toolbar = $('#bulk-bsu-toolbar');
+        if (count > 0) {
+            var aktif = 0, nonAktif = 0;
+            selectedBsuMap.forEach(function (isAct) {
+                if (String(isAct) === '1') aktif++; else nonAktif++;
+            });
+            $('#bsu-selected-count').text(count + ' BSU dipilih');
+            $('#bsu-selected-breakdown').text('(' + aktif + ' Aktif, ' + nonAktif + ' Non-aktif)');
+            $toolbar.removeClass('d-none');
+
+            var totalFiltered = dt.rows({ search: 'applied' }).count();
+            if (totalFiltered > count) {
+                $('#btn-bulk-select-all').text('Pilih semua ' + totalFiltered + ' hasil filter').removeClass('d-none');
+            } else {
+                $('#btn-bulk-select-all').addClass('d-none');
+            }
+        } else {
+            $toolbar.addClass('d-none');
+        }
+        syncHeaderCheckbox();
+    }
+
+    function syncHeaderCheckbox() {
+        var $pageChecks = $(dt.rows({ page: 'current', search: 'applied' }).nodes()).find('.bsu-row-check');
+        var total = $pageChecks.length;
+        var checked = 0;
+        $pageChecks.each(function () {
+            var isSel = selectedBsuMap.has(String(this.value));
+            this.checked = isSel;
+            $(this).closest('tr').toggleClass('table-active', isSel);
+            if (isSel) checked++;
+        });
+        var master = document.getElementById('check-all-bsu');
+        if (master) {
+            master.checked = total > 0 && checked === total;
+            master.indeterminate = checked > 0 && checked < total;
+        }
+    }
+
+    $('#datatable-bsu tbody').on('change', '.bsu-row-check', function () {
+        var id = String(this.value);
+        if (this.checked) {
+            selectedBsuMap.set(id, String(this.dataset.active || '0'));
+        } else {
+            selectedBsuMap.delete(id);
+        }
+        syncBulkToolbar();
+    });
+
+    $('#check-all-bsu').on('change', function () {
+        var check = this.checked;
+        $(dt.rows({ page: 'current', search: 'applied' }).nodes()).find('.bsu-row-check').each(function () {
+            var id = String(this.value);
+            if (check) {
+                selectedBsuMap.set(id, String(this.dataset.active || '0'));
+            } else {
+                selectedBsuMap.delete(id);
+            }
+        });
+        syncBulkToolbar();
+    });
+
+    $('#btn-bulk-select-all').on('click', function () {
+        $(dt.rows({ search: 'applied' }).nodes()).find('.bsu-row-check').each(function () {
+            selectedBsuMap.set(String(this.value), String(this.dataset.active || '0'));
+        });
+        syncBulkToolbar();
+    });
+
+    $('#btn-bulk-clear').on('click', function () {
+        selectedBsuMap.clear();
+        syncBulkToolbar();
+    });
+
+    dt.on('draw', function () {
+        syncHeaderCheckbox();
+        if (selectedBsuMap.size > 0) {
+            var totalFiltered = dt.rows({ search: 'applied' }).count();
+            if (totalFiltered > selectedBsuMap.size) {
+                $('#btn-bulk-select-all').text('Pilih semua ' + totalFiltered + ' hasil filter').removeClass('d-none');
+            } else {
+                $('#btn-bulk-select-all').addClass('d-none');
+            }
+        }
+    });
+
+    function submitBulkBsuAction(action) {
+        var ids = Array.from(selectedBsuMap.keys());
+        if (!ids.length) return;
+        var isActivate = action === 'activate';
+        var title = isActivate ? 'Aktifkan BSU Terpilih?' : 'Non-aktifkan BSU Terpilih?';
+        var text = isActivate
+            ? 'Yakin ingin mengaktifkan kembali ' + ids.length + ' BSU terpilih?'
+            : 'Yakin ingin menonaktifkan ' + ids.length + ' BSU terpilih? Sesi mobile BSU yang dinonaktifkan juga akan dikeluarkan.';
+
+        function doSubmit() {
+            var csrf = (typeof window.getCsrfToken === 'function' && window.getCsrfToken()) || $('#bulk-bsu-csrf').val() || '';
+            $('#bulk-bsu-csrf').val(csrf);
+            $('#bulk-bsu-action').val(action);
+            var $wrap = $('#bulk-bsu-ids-wrap').empty();
+            ids.forEach(function (id) {
+                $('<input>', { type: 'hidden', name: 'ids[]', value: id }).appendTo($wrap);
+            });
+            document.getElementById('form-bulk-bsu').submit();
+        }
+
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({
+                icon: isActivate ? 'question' : 'warning',
+                title: title,
+                text: text,
+                showCancelButton: true,
+                confirmButtonText: isActivate ? 'Ya, Aktifkan' : 'Ya, Non-aktifkan',
+                cancelButtonText: 'Batal',
+                confirmButtonColor: isActivate ? '#198754' : '#6c757d'
+            }).then(function (res) {
+                if (res.isConfirmed) doSubmit();
+            });
+        } else if (confirm(text)) {
+            doSubmit();
+        }
+    }
+
+    $('#btn-bulk-activate').on('click', function () { submitBulkBsuAction('activate'); });
+    $('#btn-bulk-deactivate').on('click', function () { submitBulkBsuAction('deactivate'); });
 
     // Muat filter wilayah cascading langsung dari API MySQL (/dashboard/api/wilayah)
     async function loadMasterWilayah(level) {
@@ -533,23 +709,29 @@ $(document).ready(function () {
     $('#filter-kecamatan').on('change', function () { $('#filter-kelurahan,#filter-rw').val(''); loadMasterWilayah('kec'); });
     $('#filter-kelurahan').on('change', function () { $('#filter-rw').val(''); loadMasterWilayah('kel'); });
 
-    $('#btn-filter').on('click', function () {
+    function applyBsuFilter() {
         var kec = $('#filter-kecamatan').val().toLowerCase();
         var kel = $('#filter-kelurahan').val().toLowerCase();
         var rw  = $('#filter-rw').val().toLowerCase();
+        var st  = $('#filter-status').val();
         $.fn.dataTable.ext.search = [];
         $.fn.dataTable.ext.search.push(function (settings, data, dataIndex) {
+            if (settings.nTable && settings.nTable.id !== 'datatable-bsu') return true;
             var tr = dt.row(dataIndex).node();
             if (!tr) return true;
             var rk = ($(tr).data('kecamatan') || '').toString().toLowerCase();
             var rl = ($(tr).data('kelurahan') || '').toString().toLowerCase();
             var rr = ($(tr).data('rw') || '').toString().toLowerCase();
-            return (!kec || rk === kec) && (!kel || rl === kel) && (!rw || rr === rw);
+            var ra = String($(tr).data('active') ?? '');
+            return (!kec || rk === kec) && (!kel || rl === kel) && (!rw || rr === rw) && (st === '' || ra === st);
         });
         dt.draw();
-    });
+    }
+
+    $('#btn-filter').on('click', applyBsuFilter);
+    $('#filter-status').on('change', applyBsuFilter);
     $('#btn-reset-filter').on('click', function () {
-        $('#filter-kecamatan,#filter-kelurahan,#filter-rw').val('');
+        $('#filter-kecamatan,#filter-kelurahan,#filter-rw,#filter-status').val('');
         loadMasterWilayah('init');
         $.fn.dataTable.ext.search = [];
         dt.search('').draw();

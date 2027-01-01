@@ -463,13 +463,15 @@ func TestBuktiPenyetoranPDFPreviewEndpoint(t *testing.T) {
 	}
 	corrSvc := service.NewPenyetoranCorrectionService(corrRepo, nil)
 
-	memCache := cache.NewMemoryCache()
-	sessMgr := session.NewManager(memCache, 7200)
-	cfg := &config.Config{AppEnv: "test", SessionTTLSeconds: 7200, CSRFCookieSecure: false}
+	cacheStore := cache.NewMemoryStore()
+	sessMgr := session.NewManager(cacheStore, false)
+	sessRepo := newMemLoginSessRepo()
+	uid, _ := sessRepo.Register(context.Background(), 1, "Chrome", "127.0.0.1")
+
 	engine := router.New(router.Dependencies{
-		Config:                  cfg,
-		Cache:                   memCache,
-		Sessions:                sessMgr,
+		Cfg:                     &config.Config{CookieSec: false},
+		SessMgr:                 sessMgr,
+		LoginSessions:           sessRepo,
 		WebPenyetoranCorrection: webHandler.NewPenyetoranCorrectionHandler(corrSvc),
 	})
 
@@ -478,7 +480,9 @@ func TestBuktiPenyetoranPDFPreviewEndpoint(t *testing.T) {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
-		_, err := sessMgr.Create(c, &session.WebSession{UserID: 1, RoleID: roleID, Email: email, NamaLengkap: email})
+		_, err := sessMgr.Save(c, "", &domain.WebSessionData{
+			UserID: 1, RoleID: roleID, Email: email, NamaLengkap: email, DeviceUID: uid,
+		})
 		if err != nil {
 			t.Fatalf("create session: %v", err)
 		}

@@ -432,6 +432,12 @@ func (r *MySQLMasterRepo) UpdateBSU(ctx context.Context, b *domain.BSU, updatePa
 	return err
 }
 
+// BSUBulkStatusUpdater is an optional interface implemented by MySQLMasterRepo
+// to update multiple BSU statuses in a single batched SQL statement.
+type BSUBulkStatusUpdater interface {
+	SetBSUActiveBulk(ctx context.Context, ids []int64, active int, clearSession bool) (int64, error)
+}
+
 func (r *MySQLMasterRepo) SetBSUActive(ctx context.Context, id int64, active int, clearSession bool) error {
 	if clearSession {
 		_, err := r.db.ExecContext(ctx,
@@ -443,6 +449,42 @@ func (r *MySQLMasterRepo) SetBSUActive(ctx context.Context, id int64, active int
 		`UPDATE m_bsu SET is_active=?, updated_at=? WHERE id=?`,
 		active, time.Now(), id)
 	return err
+}
+
+func (r *MySQLMasterRepo) SetBSUActiveBulk(ctx context.Context, ids []int64, active int, clearSession bool) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	now := time.Now()
+	const batchSize = 500
+	var totalAffected int64
+
+	for start := 0; start < len(ids); start += batchSize {
+		end := start + batchSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+		placeholders := strings.TrimRight(strings.Repeat("?,", len(chunk)), ",")
+		args := make([]any, 0, len(chunk)+2)
+		args = append(args, active, now)
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+
+		query := `UPDATE m_bsu SET is_active=?, updated_at=? WHERE id IN (` + placeholders + `)`
+		if clearSession {
+			query = `UPDATE m_bsu SET is_active=?, token=NULL, last_ping=NULL, updated_at=? WHERE id IN (` + placeholders + `)`
+		}
+		res, err := r.db.ExecContext(ctx, query, args...)
+		if err != nil {
+			return totalAffected, err
+		}
+		if n, err := res.RowsAffected(); err == nil {
+			totalAffected += n
+		}
+	}
+	return totalAffected, nil
 }
 
 func (r *MySQLMasterRepo) ActivateBSUByToken(ctx context.Context, token string) (bool, error) {
