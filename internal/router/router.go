@@ -72,6 +72,7 @@ func New(d Dependencies) *gin.Engine {
 	}
 
 	r.Use(gin.Recovery())
+	r.Use(middleware.SecurityHeaders(d.Cfg != nil && d.Cfg.CookieSec))
 	r.Use(middleware.ObservabilityWithMetrics(metricsReg))
 	r.Use(middleware.CSRF(d.Cfg.CookieSec))
 	r.Use(webtpl.Attach(tplRenderer, d.RBACRepo, d.Storage, d.MasterRepo))

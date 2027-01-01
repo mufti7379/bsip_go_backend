@@ -215,9 +215,10 @@ func TestPhase15MetricsTrustedProxyAndFullSSRViews(t *testing.T) {
 		}
 	}
 
-	// 6. Verify MySQL-backed cascading wilayah filter API endpoint
+	// 6. Verify MySQL-backed cascading wilayah filter API endpoint + baseline security headers
 	wilReq := httptest.NewRequest(http.MethodGet, "/dashboard/api/wilayah", nil)
 	wilReq.Header.Set("X-Requested-With", "XMLHttpRequest")
+	wilReq.Header.Set("X-Forwarded-Proto", "https")
 	for _, ck := range cookies {
 		wilReq.AddCookie(ck)
 	}
@@ -228,6 +229,12 @@ func TestPhase15MetricsTrustedProxyAndFullSSRViews(t *testing.T) {
 		!strings.Contains(wilBody, `"kecamatan"`) || !strings.Contains(wilBody, `"kelurahan"`) ||
 		!strings.Contains(wilBody, `"rw"`) || !strings.Contains(wilBody, `"bsu"`) || !strings.Contains(wilBody, `"lapak"`) {
 		t.Fatalf("unexpected /dashboard/api/wilayah response (%d): %s", wilW.Code, wilBody)
+	}
+	if wilW.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		wilW.Header().Get("X-Frame-Options") != "SAMEORIGIN" ||
+		wilW.Header().Get("Referrer-Policy") != "strict-origin-when-cross-origin" ||
+		!strings.Contains(wilW.Header().Get("Strict-Transport-Security"), "max-age=31536000") {
+		t.Fatalf("missing expected security headers: %+v", wilW.Header())
 	}
 }
 
