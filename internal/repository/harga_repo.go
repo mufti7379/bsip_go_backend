@@ -27,13 +27,18 @@ func (r *MySQLHargaRepo) GetLatestPrices(ctx context.Context, bsuID int64, asOfD
 		FROM m_harga h
 		JOIN m_produk p ON p.id = h.id_produk
 		INNER JOIN (
-			SELECT id_produk, MAX(berlaku_dari) AS max_tgl
+			SELECT id_produk,
+			       COALESCE(
+			           MAX(CASE WHEN berlaku_dari <= ? THEN berlaku_dari END),
+			           MAX(berlaku_dari)
+			       ) AS max_tgl
 			FROM m_harga
-			WHERE id_bsu = ? AND berlaku_dari <= ?
+			WHERE id_bsu = ?
 			GROUP BY id_produk
 		) latest ON h.id_produk = latest.id_produk
 		         AND h.berlaku_dari = latest.max_tgl
-		         AND h.id_bsu = ?`, bsuID, asOfDate, bsuID)
+		         AND h.id_bsu = ?
+		ORDER BY h.created_at ASC, h.id ASC`, asOfDate, bsuID, bsuID)
 	if err != nil {
 		return nil, err
 	}
@@ -51,9 +56,9 @@ func (r *MySQLHargaRepo) GetLatestPrices(ctx context.Context, bsuID int64, asOfD
 	return res, rows.Err()
 }
 
-// GetEffectivePricesWithFallback mirrors Api\Laporan::create effective-date lookup:
-// picks latest price <= tglPenimbangan, falling back to oldest price MIN(berlaku_dari)
-// for backdated entries before the BSU's first price entry.
+// GetEffectivePricesWithFallback picks the latest price <= tglPenimbangan, falling back
+// to the latest available price MAX(berlaku_dari) when tglPenimbangan precedes all stored
+// effective dates (e.g. phone/server clock skew or backdated entry after initial price setup).
 func (r *MySQLHargaRepo) GetEffectivePricesWithFallback(ctx context.Context, bsuID int64, tglPenimbangan string) (map[string]int, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT p.nama_sampah, h.harga
@@ -63,14 +68,15 @@ func (r *MySQLHargaRepo) GetEffectivePricesWithFallback(ctx context.Context, bsu
 			SELECT id_produk,
 			       COALESCE(
 			           MAX(CASE WHEN berlaku_dari <= ? THEN berlaku_dari END),
-			           MIN(berlaku_dari)
+			           MAX(berlaku_dari)
 			       ) AS eff_tgl
 			FROM m_harga
 			WHERE id_bsu = ?
 			GROUP BY id_produk
 		) latest ON h.id_produk = latest.id_produk
 		         AND h.berlaku_dari = latest.eff_tgl
-		         AND h.id_bsu = ?`, tglPenimbangan, bsuID, bsuID)
+		         AND h.id_bsu = ?
+		ORDER BY h.created_at ASC, h.id ASC`, tglPenimbangan, bsuID, bsuID)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +104,9 @@ func (r *MySQLHargaRepo) UpsertTodayPrices(ctx context.Context, bsuID int64, tod
 	now := time.Now()
 	for namaSampah, harga := range prices {
 		var produkID int64
-		err := tx.QueryRowContext(ctx, `SELECT id FROM m_produk WHERE nama_sampah = ? LIMIT 1`, namaSampah).Scan(&produkID)
+		err := tx.QueryRowContext(ctx,
+			`SELECT id FROM m_produk WHERE LOWER(TRIM(nama_sampah)) = LOWER(TRIM(?)) LIMIT 1`,
+			namaSampah).Scan(&produkID)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -106,23 +114,26 @@ func (r *MySQLHargaRepo) UpsertTodayPrices(ctx context.Context, bsuID int64, tod
 			return err
 		}
 
-		var existingID int64
-		err = tx.QueryRowContext(ctx,
-			`SELECT id FROM m_harga WHERE id_bsu = ? AND id_produk = ? AND berlaku_dari = ? LIMIT 1`,
-			bsuID, produkID, today).Scan(&existingID)
-		if err == nil {
-			if _, err := tx.ExecContext(ctx, `UPDATE m_harga SET harga = ? WHERE id = ?`, harga, existingID); err != nil {
-				return err
-			}
-		} else if errors.Is(err, sql.ErrNoRows) {
+		// Update ALL rows matching today (handles legacy duplicate rows with no unique key).
+		updRes, err := tx.ExecContext(ctx,
+			`UPDATE m_harga SET harga = ?, created_at = ? WHERE id_bsu = ? AND id_produk = ? AND berlaku_dari = ?`,
+			harga, now, bsuID, produkID, today)
+		if err != nil {
+			return err
+		}
+		affected, _ := updRes.RowsAffected()
+		if affected == 0 {
 			if _, err := tx.ExecContext(ctx,
 				`INSERT INTO m_harga (id_bsu, id_produk, harga, berlaku_dari, created_at) VALUES (?, ?, ?, ?, ?)`,
 				bsuID, produkID, harga, today, now); err != nil {
 				return err
 			}
-		} else {
-			return err
 		}
+
+		// Keep any stale future-dated rows (e.g. from server clock drift) aligned with the latest update.
+		_, _ = tx.ExecContext(ctx,
+			`UPDATE m_harga SET harga = ?, created_at = ? WHERE id_bsu = ? AND id_produk = ? AND berlaku_dari > ?`,
+			harga, now, bsuID, produkID, today)
 	}
 
 	return tx.Commit()

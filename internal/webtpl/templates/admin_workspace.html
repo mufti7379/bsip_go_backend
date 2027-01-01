@@ -168,10 +168,14 @@
 <script>
 (function () {
     const DATA = {{.payload_json}};
+    const ROLE_ID = Number({{if .role_id}}{{.role_id}}{{else}}0{{end}});
     const WILAYAH = {{toJSON .wilayah_options}} || [];
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.content || "";
     const root = document.getElementById("workspace-content");
     const summaryRow = document.getElementById("summary-cards-row");
+    const isSuperAdmin = Boolean(DATA.is_superadmin) || ROLE_ID === 1;
+    const isAdmin = Boolean(DATA.is_admin) || ROLE_ID === 1 || ROLE_ID === 2;
+    const canImportPenyetoran = Boolean(DATA.can_import) || ROLE_ID === 1 || ROLE_ID === 2;
 
     function esc(v) {
         if (v === null || v === undefined) return "";
@@ -332,10 +336,10 @@
                         if (canSeeFinance) {
                             h += `<button type="button" class="btn btn-outline-primary btn-sm btn-detail-penyetoran" data-id="${esc(d)}" title="Detail"><i class="ri-eye-line"></i> Detail</button>`;
                         }
-                        if (DATA.is_admin) {
+                        if (isAdmin) {
                             h += ` <button type="button" class="btn btn-outline-warning btn-sm btn-edit-penyetoran" data-id="${esc(d)}" data-tgl="${esc(r.tgl_iso || '')}" data-lapak="${esc(r.id_lapak || 0)}" data-bsu="${esc(r.id_user || 0)}" title="Edit"><i class="ri-edit-line"></i> Edit</button>`;
                         }
-                        if (DATA.is_superadmin) {
+                        if (isSuperAdmin) {
                             h += ` <button type="button" class="btn btn-outline-danger btn-sm btn-del-penyetoran" data-id="${esc(d)}" title="Hapus"><i class="ri-delete-bin-line"></i></button>`;
                         }
                         return h || '-';
@@ -451,7 +455,33 @@
         const spec = reportSpecs[v];
         renderSummaryCards(spec.cards);
 
-        root.innerHTML = `
+        root.innerHTML = (v === 'admin/totalpenyetoran') ? `
+            <div class="row mb-3 align-items-end g-2">
+                <div class="col-md-2"><label class="form-label font-size-13 text-muted">Kecamatan:</label><select id="f-kec" class="form-select form-select-sm"><option value="">-- Semua Kecamatan --</option></select></div>
+                <div class="col-md-2"><label class="form-label font-size-13 text-muted">Kelurahan:</label><select id="f-kel" class="form-select form-select-sm"><option value="">-- Semua Kelurahan --</option></select></div>
+                <div class="col-md-2"><label class="form-label font-size-13 text-muted">RW:</label><select id="f-rw" class="form-select form-select-sm"><option value="">-- Semua RW --</option></select></div>
+                <div class="col-md-2"><label class="form-label font-size-13 text-muted">Nama BSU:</label><select id="f-bsu" class="form-select form-select-sm"><option value="">-- Semua BSU --</option></select></div>
+                <div class="col-md-4 text-md-end">
+                    ${canImportPenyetoran ? '<button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalImportPenyetoran"><i class="ri-file-excel-line me-1"></i> Import Penyetoran</button>' : ''}
+                </div>
+            </div>
+            <div class="row mb-3 align-items-end g-2">
+                <div class="col-md-3"><label class="form-label font-size-13 text-muted">Dari Tanggal:</label><input id="f-min" type="date" class="form-control form-control-sm"></div>
+                <div class="col-md-3"><label class="form-label font-size-13 text-muted">Sampai Tanggal:</label><input id="f-max" type="date" class="form-control form-control-sm"></div>
+                <div class="col-md-6 d-flex gap-1 flex-wrap">
+                    <button type="button" id="btn-filter" class="btn btn-primary btn-sm" title="Filter"><i class="ri-filter-line me-1"></i>Filter</button>
+                    <button type="button" id="btn-reset" class="btn btn-light btn-sm" title="Reset"><i class="ri-refresh-line me-1"></i>Reset</button>
+                    <button type="button" id="btn-pdf" class="btn btn-danger btn-sm"><i class="ri-file-pdf-line me-1"></i>Export PDF</button>
+                </div>
+            </div>
+            <div id="pdf-export-summary" class="d-none"></div>
+            <div class="table-responsive">
+                <table id="reportServerTable" class="table table-hover table-centered dt-responsive nowrap" style="width:100%;">
+                    <thead class="table-light"></thead>
+                    <tbody></tbody>
+                    ${spec.tfoot ? `<tfoot class="table-secondary fw-bold">${spec.tfoot}</tfoot>` : ''}
+                </table>
+            </div>` : `
             <div class="row mb-3 align-items-end g-2">
                 ${spec.showWilayah ? `
                     <div class="col-md-2"><label class="form-label font-size-13 text-muted">Kecamatan:</label><select id="f-kec" class="form-select form-select-sm"><option value="">-- Semua Kecamatan --</option></select></div>
@@ -473,7 +503,6 @@
                     <button type="button" id="btn-filter" class="btn btn-primary btn-sm" title="Filter"><i class="ri-filter-line me-1"></i>Filter</button>
                     <button type="button" id="btn-reset" class="btn btn-light btn-sm" title="Reset"><i class="ri-refresh-line"></i></button>
                     ${spec.pdf ? '<button type="button" id="btn-pdf" class="btn btn-danger btn-sm"><i class="ri-file-pdf-line me-1"></i>Export PDF</button>' : ''}
-                    ${(v === 'admin/totalpenyetoran' && DATA.can_import) ? '<button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#modalImportPenyetoran"><i class="ri-file-excel-2-line me-1"></i>Import Penyetoran</button>' : ''}
                 </div>
             </div>
             ${spec.infoText ? `<p class="text-muted font-size-13 mb-3"><i class="ri-information-line me-1"></i>${esc(spec.infoText)}</p>` : ''}
@@ -694,7 +723,7 @@
                         }
                         var h = res.induk || {};
                         var dets = res.detail || [];
-                        var canEditDet = !!DATA.is_admin;
+                        var canEditDet = isAdmin;
                         var rowsHtml = dets.map((x, idx) => `
                             <tr>
                                 <td class="text-center">${idx+1}</td>
@@ -825,7 +854,9 @@
                         var evs = res.events || [];
                         var gagal = res.gagal || [];
                         var errHtml = gagal.length ? `<div class="alert alert-warning"><strong>${gagal.length} baris dilewati:</strong><ul class="mb-0 mt-1 small">${gagal.slice(0, 20).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
-                        var tblHtml = evs.length ? `<div class="table-responsive"><table class="table table-sm table-bordered"><thead class="table-light"><tr><th>No</th><th>Tanggal</th><th>BSU</th><th>Lapak</th><th class="text-center">Item</th><th class="text-end">Total Berat</th><th class="text-end">Total Tabungan</th></tr></thead><tbody>${evs.map((ev, i) => `<tr><td class="text-center">${i+1}</td><td>${esc(ev.tgl_penimbangan)}</td><td>${esc(ev.nama_bsu)}</td><td>${esc(ev.nama_lapak || '-')}</td><td class="text-center">${(ev.items || []).length}</td><td class="text-end">${fmtNum(ev.total_berat, 2)} Kg</td><td class="text-end">Rp ${fmtNum(ev.total_tabungan, 0)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="alert alert-info mb-0">Tidak ada event valid yang siap diimport.</div>';
+                        var tblHtml = evs.length ? `<div class="table-responsive"><table class="table table-sm table-bordered"><thead class="table-light"><tr><th>No</th><th>Tanggal</th><th>BSU</th><th>Lapak</th><th class="text-center">Item</th><th class="text-end">Total Berat</th><th class="text-end">Total Tabungan</th></tr></thead><tbody>${evs.map((ev, i) => `<tr><td class="text-center">${i+1}</td><td>${esc(ev.tgl || ev.tgl_penimbangan || '-')}</td><td>${esc(ev.nama_bsu)}</td><td>${esc(ev.nama_lapak || '-')}</td><td class="text-center">${(ev.items || []).length}</td><td class="text-end">${fmtNum(ev.total_berat, 2)} Kg</td><td class="text-end">Rp ${fmtNum(ev.total_tabungan, 0)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="alert alert-info mb-0">Tidak ada event valid yang siap diimport.</div>';
+                        var btnCf = document.getElementById('btn-konfirmasi-import');
+                        if (btnCf) btnCf.disabled = evs.length === 0;
                         bodyEl.innerHTML = `<p class="mb-2">Siap mengimport <strong>${evs.length}</strong> event penyetoran.</p>${errHtml}${tblHtml}`;
                     }).catch(() => { bodyEl.innerHTML = '<div class="alert alert-danger mb-0">Gagal menghubungi server preview import.</div>'; });
                 };

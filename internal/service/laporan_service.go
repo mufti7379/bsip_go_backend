@@ -118,7 +118,13 @@ func (s *LaporanService) Create(ctx context.Context, authBsuID int64, rawJSON st
 		rawPhotoName = &fname
 	}
 
-	hargaLookup, err := s.harga.GetEffectivePricesWithFallback(ctx, authBsuID, tgl)
+	// Use the latest of (tgl, serverToday) so mobile deposits always apply prices just updated via
+	// POST /api/harga even when the server clock and mobile device clock differ.
+	priceAsOf := tgl
+	if serverToday := time.Now().Format("2006-01-02"); serverToday > priceAsOf {
+		priceAsOf = serverToday
+	}
+	hargaLookup, err := s.harga.GetEffectivePricesWithFallback(ctx, authBsuID, priceAsOf)
 	if err != nil {
 		return 0, "Gagal memuat tarif BSU.", err
 	}

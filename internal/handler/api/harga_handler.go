@@ -40,13 +40,39 @@ func (h *HargaHandler) Index(c *gin.Context) {
 		return
 	}
 
+	// Prevent mobile HTTP clients or proxies from serving stale cached prices.
+	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
+	c.Header("Pragma", "no-cache")
 	// Always marshals as JSON object "{}" (never "[]") matching Flutter Map<String, dynamic>.
 	c.JSON(http.StatusOK, prices)
 }
 
-type createHargaRequest struct {
-	IDBSU int64          `json:"id_bsu"`
-	Harga map[string]int `json:"harga"`
+type rawCreateHargaRequest struct {
+	IDBSU any            `json:"id_bsu"`
+	Harga map[string]any `json:"harga"`
+}
+
+func parseFlexInt64(v any) (int64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return int64(x), true
+	case int64:
+		return x, true
+	case int:
+		return int64(x), true
+	case string:
+		n, err := strconv.ParseInt(x, 10, 64)
+		if err == nil {
+			return n, true
+		}
+		f, err := strconv.ParseFloat(x, 64)
+		if err == nil {
+			return int64(f), true
+		}
+		return 0, false
+	default:
+		return 0, false
+	}
 }
 
 func (h *HargaHandler) Create(c *gin.Context) {
@@ -56,13 +82,27 @@ func (h *HargaHandler) Create(c *gin.Context) {
 		return
 	}
 
-	var req createHargaRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var raw rawCreateHargaRequest
+	if err := c.ShouldBindJSON(&raw); err != nil {
 		failMobileValidation(c, "Parameter id_bsu dan harga wajib disertakan.")
 		return
 	}
+	idBSU, ok := parseFlexInt64(raw.IDBSU)
+	if !ok || idBSU <= 0 || len(raw.Harga) == 0 {
+		failMobileValidation(c, "Parameter id_bsu dan harga wajib disertakan.")
+		return
+	}
+	prices := make(map[string]int, len(raw.Harga))
+	for k, v := range raw.Harga {
+		n, valid := parseFlexInt64(v)
+		if !valid {
+			failMobileValidation(c, "Nilai harga harus berupa angka tidak negatif.")
+			return
+		}
+		prices[k] = int(n)
+	}
 
-	msg, err := h.svc.SaveToday(c.Request.Context(), req.IDBSU, authBsuID, req.Harga)
+	msg, err := h.svc.SaveToday(c.Request.Context(), idBSU, authBsuID, prices)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrHargaValidation):
