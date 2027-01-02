@@ -1,6 +1,7 @@
 package web
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -36,8 +37,14 @@ func (h *SystemHandler) Roles(c *gin.Context) {
 		sid, sess := middleware.GetWebSession(c)
 		roleName := strings.TrimSpace(c.PostForm("role"))
 		if roleName != "" {
-			_, _ = h.rbac.CreateRole(c.Request.Context(), roleName)
-			sess.FlashMessage = "Role berhasil ditambahkan"
+			if _, err := h.rbac.CreateRole(c.Request.Context(), roleName); err != nil {
+				slog.Error("create role failed", "role", roleName, "error", err)
+				sess.FlashError = "Gagal menambahkan role."
+				sess.FlashMessage = ""
+			} else {
+				sess.FlashMessage = "Role berhasil ditambahkan"
+				sess.FlashError = ""
+			}
 			_, _ = h.sessMgr.Save(c, sid, sess)
 		}
 		c.Redirect(http.StatusFound, "/system/role")
@@ -51,8 +58,14 @@ func (h *SystemHandler) Roles(c *gin.Context) {
 func (h *SystemHandler) EditRole(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.Atoi(c.Param("id"))
-	_ = h.rbac.UpdateRole(c.Request.Context(), id, strings.TrimSpace(c.PostForm("role")))
-	sess.FlashMessage = "Role berhasil diupdate"
+	if err := h.rbac.UpdateRole(c.Request.Context(), id, strings.TrimSpace(c.PostForm("role"))); err != nil {
+		slog.Error("update role failed", "id", id, "error", err)
+		sess.FlashError = "Gagal memperbarui role."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "Role berhasil diupdate"
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/system/role")
 }
@@ -60,8 +73,14 @@ func (h *SystemHandler) EditRole(c *gin.Context) {
 func (h *SystemHandler) DeleteRole(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.Atoi(c.Param("id"))
-	_ = h.rbac.DeleteRole(c.Request.Context(), id)
-	sess.FlashMessage = "Role dihapus"
+	if err := h.rbac.DeleteRole(c.Request.Context(), id); err != nil {
+		slog.Error("delete role failed", "id", id, "error", err)
+		sess.FlashError = "Gagal menghapus role (pastikan tidak ada user yang menggunakan role ini)."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "Role dihapus"
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/system/role")
 }

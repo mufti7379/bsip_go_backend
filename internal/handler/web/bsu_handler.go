@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
@@ -165,8 +166,14 @@ func (h *BSUHandler) Save(c *gin.Context) {
 func (h *BSUHandler) Activate(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
-	_ = h.repo.SetBSUActive(c.Request.Context(), id, 1, false)
-	sess.FlashMessage = "BSU berhasil diaktifkan kembali."
+	if err := h.repo.SetBSUActive(c.Request.Context(), id, 1, false); err != nil {
+		slog.Error("activate bsu failed", "id", id, "error", err)
+		sess.FlashError = "Gagal mengaktifkan BSU."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "BSU berhasil diaktifkan kembali."
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/bsu")
 }
@@ -174,8 +181,14 @@ func (h *BSUHandler) Activate(c *gin.Context) {
 func (h *BSUHandler) Deactivate(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
-	_ = h.repo.SetBSUActive(c.Request.Context(), id, 0, true)
-	sess.FlashMessage = "BSU berhasil dinonaktifkan."
+	if err := h.repo.SetBSUActive(c.Request.Context(), id, 0, true); err != nil {
+		slog.Error("deactivate bsu failed", "id", id, "error", err)
+		sess.FlashError = "Gagal menonaktifkan BSU."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "BSU berhasil dinonaktifkan."
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/bsu")
 }
@@ -281,8 +294,14 @@ func (h *BSUHandler) BulkStatus(c *gin.Context) {
 func (h *BSUHandler) Delete(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
-	_ = h.repo.DeleteBSU(c.Request.Context(), id)
-	sess.FlashMessage = "Data BSU berhasil dihapus permanen."
+	if err := h.repo.DeleteBSU(c.Request.Context(), id); err != nil {
+		slog.Error("delete bsu failed", "id", id, "error", err)
+		sess.FlashError = "Gagal menghapus data BSU (pastikan tidak ada data transaksi terkait)."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "Data BSU berhasil dihapus permanen."
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/bsu")
 }

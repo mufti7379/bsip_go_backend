@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"net/http"
 	"os"
+	"time"
 
 	"bsip-backend/internal/cache"
 	"bsip-backend/internal/config"
@@ -127,9 +129,19 @@ func main() {
 		WebImport:               webHandler.NewImportHandler(importSvc, masterRepo, laporanRepo, rbacRepo, sessMgr),
 	})
 
+	engine.MaxMultipartMemory = 16 << 20 // 16 MB in-memory multipart cap
 	addr := ":" + cfg.Port
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           engine,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20, // 1 MB
+	}
 	slog.Info("starting BSIP Go-Gin full backend server", "addr", addr, "env", cfg.Env)
-	if err := engine.Run(addr); err != nil {
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		slog.Error("server exited with error", "error", err)
 		os.Exit(1)
 	}

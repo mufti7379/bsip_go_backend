@@ -1,6 +1,7 @@
 package web
 
 import (
+	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
@@ -67,15 +68,21 @@ func (h *PetaHandler) StatusBSUJSON(c *gin.Context) {
 func (h *PetaHandler) SaveLocation(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	namaBSU := strings.TrimSpace(c.PostForm("nama_bsu"))
-	_, _ = h.repo.InsertMapLocationBSU(
+	if _, err := h.repo.InsertMapLocationBSU(
 		c.Request.Context(),
 		namaBSU,
 		strings.TrimSpace(c.PostForm("nama_pic")),
 		strings.TrimSpace(c.PostForm("alamat")),
 		strings.TrimSpace(c.PostForm("latitude")),
 		strings.TrimSpace(c.PostForm("longitude")),
-	)
-	sess.FlashMessage = "Data BSU " + namaBSU + " berhasil ditandai!"
+	); err != nil {
+		slog.Error("insert map location bsu failed", "nama_bsu", namaBSU, "error", err)
+		sess.FlashError = "Gagal menyimpan lokasi BSU."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "Data BSU " + namaBSU + " berhasil ditandai!"
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/dashboard/peta")
 }
@@ -83,7 +90,7 @@ func (h *PetaHandler) SaveLocation(c *gin.Context) {
 func (h *PetaHandler) UpdateLocation(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
-	_ = h.repo.UpdateMapLocationBSU(
+	if err := h.repo.UpdateMapLocationBSU(
 		c.Request.Context(),
 		id,
 		strings.TrimSpace(c.PostForm("nama_bsu")),
@@ -91,8 +98,14 @@ func (h *PetaHandler) UpdateLocation(c *gin.Context) {
 		strings.TrimSpace(c.PostForm("alamat")),
 		strings.TrimSpace(c.PostForm("latitude")),
 		strings.TrimSpace(c.PostForm("longitude")),
-	)
-	sess.FlashMessage = "Data BSU berhasil diperbarui!"
+	); err != nil {
+		slog.Error("update map location bsu failed", "id", id, "error", err)
+		sess.FlashError = "Gagal memperbarui lokasi BSU."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "Data BSU berhasil diperbarui!"
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/dashboard/peta")
 }
@@ -100,8 +113,14 @@ func (h *PetaHandler) UpdateLocation(c *gin.Context) {
 func (h *PetaHandler) DeleteLocation(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
-	_ = h.repo.DeleteBSU(c.Request.Context(), id)
-	sess.FlashMessage = "Lokasi BSU berhasil dihapus!"
+	if err := h.repo.DeleteBSU(c.Request.Context(), id); err != nil {
+		slog.Error("delete map location bsu failed", "id", id, "error", err)
+		sess.FlashError = "Gagal menghapus lokasi BSU."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "Lokasi BSU berhasil dihapus!"
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/dashboard/peta")
 }

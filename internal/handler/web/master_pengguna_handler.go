@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -120,8 +121,14 @@ func (h *MasterPenggunaHandler) DeleteKoorlap(c *gin.Context) {
 		}
 	}
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
-	_ = h.repo.DeleteKorlap(c.Request.Context(), id)
-	sess.FlashMessage = "Data berhasil dihapus!"
+	if err := h.repo.DeleteKorlap(c.Request.Context(), id); err != nil {
+		slog.Error("delete korlap failed", "id", id, "error", err)
+		sess.FlashError = "Gagal menghapus data Koordinator."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "Data berhasil dihapus!"
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/pengguna/koorlap")
 }
@@ -150,16 +157,21 @@ func (h *MasterPenggunaHandler) GetPengurus(c *gin.Context) {
 func (h *MasterPenggunaHandler) SavePengurus(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.ParseInt(c.PostForm("id"), 10, 64)
-	_ = h.repo.SavePengurus(c.Request.Context(), &domain.Pengurus{
+	if err := h.repo.SavePengurus(c.Request.Context(), &domain.Pengurus{
 		ID:           id,
 		NIP:          c.PostForm("nip"),
 		NamaPengurus: c.PostForm("nama_pengurus"),
 		Jabatan:      c.PostForm("jabatan"),
-	})
-	if id > 0 {
+	}); err != nil {
+		slog.Error("save pengurus failed", "id", id, "error", err)
+		sess.FlashError = "Gagal menyimpan data Pengurus."
+		sess.FlashMessage = ""
+	} else if id > 0 {
 		sess.FlashMessage = "Data Pengurus berhasil diperbarui!"
+		sess.FlashError = ""
 	} else {
 		sess.FlashMessage = "Data Pengurus baru berhasil ditambahkan!"
+		sess.FlashError = ""
 	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/pengguna/pengurus")
@@ -168,8 +180,14 @@ func (h *MasterPenggunaHandler) SavePengurus(c *gin.Context) {
 func (h *MasterPenggunaHandler) DeletePengurus(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
-	_ = h.repo.DeletePengurus(c.Request.Context(), id)
-	sess.FlashMessage = "Data pengurus berhasil dihapus!"
+	if err := h.repo.DeletePengurus(c.Request.Context(), id); err != nil {
+		slog.Error("delete pengurus failed", "id", id, "error", err)
+		sess.FlashError = "Gagal menghapus data Pengurus."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "Data pengurus berhasil dihapus!"
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/pengguna/pengurus")
 }
@@ -221,8 +239,14 @@ func (h *MasterPenggunaHandler) SaveLapak(c *gin.Context) {
 func (h *MasterPenggunaHandler) DeleteLapak(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
-	_ = h.repo.DeleteLapak(c.Request.Context(), id)
-	sess.FlashMessage = "Data lapak berhasil dihapus!"
+	if err := h.repo.DeleteLapak(c.Request.Context(), id); err != nil {
+		slog.Error("delete lapak failed", "id", id, "error", err)
+		sess.FlashError = "Gagal menghapus data lapak (pastikan tidak ada transaksi terkait)."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "Data lapak berhasil dihapus!"
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/pengguna/lapak")
 }

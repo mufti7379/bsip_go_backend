@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -87,8 +88,14 @@ func (h *BannerHandler) Save(c *gin.Context) {
 				h.storage.DeleteStoredImage(c.Request.Context(), "banner", old.Gambar)
 			}
 		}
-		_, _ = h.repo.SaveBanner(c.Request.Context(), &domain.Banner{ID: id, Gambar: newFilename, Urutan: urutan})
-		sess.FlashMessage = "Banner berhasil diupdate."
+		if _, err := h.repo.SaveBanner(c.Request.Context(), &domain.Banner{ID: id, Gambar: newFilename, Urutan: urutan}); err != nil {
+			slog.Error("save banner update failed", "id", id, "error", err)
+			sess.FlashError = "Gagal memperbarui banner."
+			sess.FlashMessage = ""
+		} else {
+			sess.FlashMessage = "Banner berhasil diupdate."
+			sess.FlashError = ""
+		}
 	} else {
 		if newFilename == "" {
 			sess.FlashError = "Gambar banner wajib diunggah."
@@ -96,8 +103,17 @@ func (h *BannerHandler) Save(c *gin.Context) {
 			c.Redirect(http.StatusFound, "/manage/banner")
 			return
 		}
-		_, _ = h.repo.SaveBanner(c.Request.Context(), &domain.Banner{Gambar: newFilename, Urutan: urutan, IsActive: 1})
-		sess.FlashMessage = "Banner berhasil ditambahkan."
+		if _, err := h.repo.SaveBanner(c.Request.Context(), &domain.Banner{Gambar: newFilename, Urutan: urutan, IsActive: 1}); err != nil {
+			slog.Error("save banner create failed", "error", err)
+			if h.storage != nil {
+				h.storage.DeleteStoredImage(c.Request.Context(), "banner", newFilename)
+			}
+			sess.FlashError = "Gagal menambahkan banner."
+			sess.FlashMessage = ""
+		} else {
+			sess.FlashMessage = "Banner berhasil ditambahkan."
+			sess.FlashError = ""
+		}
 	}
 
 	_, _ = h.sessMgr.Save(c, sid, sess)
@@ -107,8 +123,14 @@ func (h *BannerHandler) Save(c *gin.Context) {
 func (h *BannerHandler) Activate(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
-	_ = h.repo.SetBannerActive(c.Request.Context(), id, 1)
-	sess.FlashMessage = "Banner berhasil diaktifkan."
+	if err := h.repo.SetBannerActive(c.Request.Context(), id, 1); err != nil {
+		slog.Error("activate banner failed", "id", id, "error", err)
+		sess.FlashError = "Gagal mengaktifkan banner."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "Banner berhasil diaktifkan."
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/banner")
 }
@@ -116,8 +138,14 @@ func (h *BannerHandler) Activate(c *gin.Context) {
 func (h *BannerHandler) Deactivate(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
-	_ = h.repo.SetBannerActive(c.Request.Context(), id, 0)
-	sess.FlashMessage = "Banner berhasil dinonaktifkan."
+	if err := h.repo.SetBannerActive(c.Request.Context(), id, 0); err != nil {
+		slog.Error("deactivate banner failed", "id", id, "error", err)
+		sess.FlashError = "Gagal menonaktifkan banner."
+		sess.FlashMessage = ""
+	} else {
+		sess.FlashMessage = "Banner berhasil dinonaktifkan."
+		sess.FlashError = ""
+	}
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/banner")
 }
@@ -125,13 +153,25 @@ func (h *BannerHandler) Deactivate(c *gin.Context) {
 func (h *BannerHandler) Delete(c *gin.Context) {
 	sid, sess := middleware.GetWebSession(c)
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
-	if old, _ := h.repo.GetBanner(c.Request.Context(), id); old != nil {
-		if h.storage != nil {
+	old, err := h.repo.GetBanner(c.Request.Context(), id)
+	if err != nil || old == nil {
+		sess.FlashError = "Banner tidak ditemukan."
+		sess.FlashMessage = ""
+		_, _ = h.sessMgr.Save(c, sid, sess)
+		c.Redirect(http.StatusFound, "/manage/banner")
+		return
+	}
+	if err := h.repo.DeleteBanner(c.Request.Context(), id); err != nil {
+		slog.Error("delete banner failed", "id", id, "error", err)
+		sess.FlashError = "Gagal menghapus banner."
+		sess.FlashMessage = ""
+	} else {
+		if h.storage != nil && old.Gambar != "" {
 			h.storage.DeleteStoredImage(c.Request.Context(), "banner", old.Gambar)
 		}
-		_ = h.repo.DeleteBanner(c.Request.Context(), id)
+		sess.FlashMessage = "Banner berhasil dihapus."
+		sess.FlashError = ""
 	}
-	sess.FlashMessage = "Banner berhasil dihapus."
 	_, _ = h.sessMgr.Save(c, sid, sess)
 	c.Redirect(http.StatusFound, "/manage/banner")
 }
