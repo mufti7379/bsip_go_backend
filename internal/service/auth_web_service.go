@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/md5"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -107,7 +106,7 @@ func (s *WebAuthService) StartLogin(ctx context.Context, email, password string)
 		return nil, "Format email tidak valid.", ErrInvalidCredentials
 	}
 
-	emailHash := md5Hex(strings.ToLower(email))
+	emailHash := sha256Hex(strings.ToLower(email))
 	attemptKey := "web_login_attempts_" + emailHash
 	lockKey := "web_login_locked_" + emailHash
 
@@ -387,7 +386,7 @@ func (s *WebAuthService) RequestPasswordReset(ctx context.Context, email string)
 		return
 	}
 
-	cooldownKey := "pw_reset_cooldown_" + md5Hex(strings.ToLower(email))
+	cooldownKey := "pw_reset_cooldown_" + sha256Hex(strings.ToLower(email))
 	if _, ok, _ := s.cache.Get(ctx, cooldownKey); ok {
 		return
 	}
@@ -460,7 +459,7 @@ func (s *WebAuthService) ResetPassword(ctx context.Context, plainToken, newPassw
 		_ = s.sessions.DeleteAllForUser(ctx, user.ID)
 	}
 
-	emailHash := md5Hex(strings.ToLower(pr.Email))
+	emailHash := sha256Hex(strings.ToLower(pr.Email))
 	_ = s.cache.Delete(ctx, "web_login_attempts_"+emailHash)
 	_ = s.cache.Delete(ctx, "web_login_locked_"+emailHash)
 
@@ -481,7 +480,7 @@ func (s *WebAuthService) RequestAuthenticatorReset(ctx context.Context, email st
 		return
 	}
 
-	cooldownKey := "totp_reset_cooldown_" + md5Hex(strings.ToLower(email))
+	cooldownKey := "totp_reset_cooldown_" + sha256Hex(strings.ToLower(email))
 	if _, ok, _ := s.cache.Get(ctx, cooldownKey); ok {
 		return
 	}
@@ -562,7 +561,7 @@ func (s *WebAuthService) ResetAuthenticator(ctx context.Context, plainToken, pas
 	_ = s.totpResets.DeleteByID(ctx, rec.ID)
 	_ = s.sessions.DeleteAllForUser(ctx, user.ID)
 
-	emailHash := md5Hex(strings.ToLower(user.Email))
+	emailHash := sha256Hex(strings.ToLower(user.Email))
 	_ = s.cache.Delete(ctx, "web_login_attempts_"+emailHash)
 	_ = s.cache.Delete(ctx, "web_login_locked_"+emailHash)
 
@@ -659,11 +658,6 @@ func ParseDeviceLabel(ua string) string {
 		return label[:150]
 	}
 	return label
-}
-
-func md5Hex(s string) string {
-	sum := md5.Sum([]byte(s))
-	return hex.EncodeToString(sum[:])
 }
 
 func sha256Hex(s string) string {

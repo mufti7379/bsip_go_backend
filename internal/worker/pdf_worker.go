@@ -91,6 +91,12 @@ func (w *PDFWorker) ProcessOne(ctx context.Context, job repository.PDFExportJob)
 	_ = json.Unmarshal([]byte(job.Filters), &f)
 	f.Length = -1 // fetch all matching rows (already guarded <= 2000 on enqueue)
 
+	canSeeFinance := true
+	var filterMeta map[string]string
+	if json.Unmarshal([]byte(job.Filters), &filterMeta) == nil && filterMeta["can_see_finance"] == "0" {
+		canSeeFinance = false
+	}
+
 	var built *pdf.BuiltReportPDF
 	var err error
 	if job.ReportType == "jenis_sampah" {
@@ -99,14 +105,14 @@ func (w *PDFWorker) ProcessOne(ctx context.Context, job repository.PDFExportJob)
 			w.fail(ctx, job, fmt.Errorf("query jenis sampah rows: %w", qErr))
 			return
 		}
-		built, err = pdf.RenderJenisSampahPDF(rows, f.MinDate, f.MaxDate)
+		built, err = pdf.RenderJenisSampahPDFWithFinance(rows, f.MinDate, f.MaxDate, canSeeFinance)
 	} else {
-		_, _, rows, _, qErr := w.reports.QueryDataTablePage(ctx, job.ReportType, f, true)
+		_, _, rows, _, qErr := w.reports.QueryDataTablePage(ctx, job.ReportType, f, canSeeFinance)
 		if qErr != nil {
 			w.fail(ctx, job, fmt.Errorf("query report rows: %w", qErr))
 			return
 		}
-		built, err = pdf.RenderTabularReportPDF(job.ReportType, f, rows)
+		built, err = pdf.RenderTabularReportPDFWithFinance(job.ReportType, f, rows, canSeeFinance)
 	}
 	if err != nil {
 		w.fail(ctx, job, fmt.Errorf("render pdf: %w", err))

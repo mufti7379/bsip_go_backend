@@ -22,8 +22,14 @@ type summaryItem struct {
 	Value string
 }
 
-// RenderJenisSampahPDF renders the portrait PDF for Rekap Kategori & Jenis Sampah (both sync & worker).
+// RenderJenisSampahPDF renders the portrait PDF for Rekap Kategori & Jenis Sampah (with financial totals).
 func RenderJenisSampahPDF(rows []repository.JenisSampahRow, startDate, endDate string) (*BuiltReportPDF, error) {
+	return RenderJenisSampahPDFWithFinance(rows, startDate, endDate, true)
+}
+
+// RenderJenisSampahPDFWithFinance renders the portrait PDF for Rekap Kategori & Jenis Sampah,
+// optionally omitting financial value columns for non-finance roles (e.g. RoleUser).
+func RenderJenisSampahPDFWithFinance(rows []repository.JenisSampahRow, startDate, endDate string, canSeeFinance bool) (*BuiltReportPDF, error) {
 	doc := fpdf.New("P", "mm", "A4", "")
 	doc.SetMargins(12, 12, 12)
 	doc.SetAutoPageBreak(true, 14)
@@ -46,23 +52,38 @@ func RenderJenisSampahPDF(rows []repository.JenisSampahRow, startDate, endDate s
 		sumKg += r.TotalBerat
 		sumNilai += r.TotalNilai
 	}
-	drawSummaryBox(doc, 186, []summaryItem{
+	summaryItems := []summaryItem{
 		{Label: "Total Produk Sampah", Value: repository.FormatIDNumber(float64(len(rows)), 0) + " item"},
 		{Label: "Total Berat Keseluruhan", Value: repository.FormatIDNumber(sumKg, 2) + " Kg"},
-		{Label: "Total Estimasi Nilai", Value: "Rp " + repository.FormatIDNumber(sumNilai, 0)},
-	})
+	}
+	if canSeeFinance {
+		summaryItems = append(summaryItems, summaryItem{Label: "Total Estimasi Nilai", Value: "Rp " + repository.FormatIDNumber(sumNilai, 0)})
+	}
+	drawSummaryBox(doc, 186, summaryItems)
 
-	headers := []struct {
+	type jsCol struct {
 		title string
 		w     float64
 		align string
-	}{
-		{"No", 10, "C"},
-		{"Jenis", 28, "L"},
-		{"Tipe", 28, "L"},
-		{"Nama Sampah", 56, "L"},
-		{"Berat (Kg)", 28, "R"},
-		{"Est. Nilai (Rp)", 36, "R"},
+	}
+	var headers []jsCol
+	if canSeeFinance {
+		headers = []jsCol{
+			{"No", 10, "C"},
+			{"Jenis", 28, "L"},
+			{"Tipe", 28, "L"},
+			{"Nama Sampah", 56, "L"},
+			{"Berat (Kg)", 28, "R"},
+			{"Est. Nilai (Rp)", 36, "R"},
+		}
+	} else {
+		headers = []jsCol{
+			{"No", 10, "C"},
+			{"Jenis", 32, "L"},
+			{"Tipe", 32, "L"},
+			{"Nama Sampah", 78, "L"},
+			{"Berat (Kg)", 34, "R"},
+		}
 	}
 	drawHeader := func() {
 		doc.SetFillColor(31, 92, 153)
@@ -86,12 +107,16 @@ func RenderJenisSampahPDF(rows []repository.JenisSampahRow, startDate, endDate s
 		if fill {
 			doc.SetFillColor(248, 250, 252)
 		}
-		doc.CellFormat(10, 6, fmt.Sprintf("%d", i+1), "1", 0, "C", fill, 0, "")
-		doc.CellFormat(28, 6, truncateStr(r.JenisSampah, 16), "1", 0, "L", fill, 0, "")
-		doc.CellFormat(28, 6, truncateStr(r.TipeSampah, 16), "1", 0, "L", fill, 0, "")
-		doc.CellFormat(56, 6, truncateStr(r.NamaSampah, 34), "1", 0, "L", fill, 0, "")
-		doc.CellFormat(28, 6, repository.FormatIDNumber(r.TotalBerat, 2), "1", 0, "R", fill, 0, "")
-		doc.CellFormat(36, 6, "Rp "+repository.FormatIDNumber(r.TotalNilai, 0), "1", 1, "R", fill, 0, "")
+		doc.CellFormat(headers[0].w, 6, fmt.Sprintf("%d", i+1), "1", 0, "C", fill, 0, "")
+		doc.CellFormat(headers[1].w, 6, truncateStr(r.JenisSampah, 18), "1", 0, "L", fill, 0, "")
+		doc.CellFormat(headers[2].w, 6, truncateStr(r.TipeSampah, 18), "1", 0, "L", fill, 0, "")
+		doc.CellFormat(headers[3].w, 6, truncateStr(r.NamaSampah, int(headers[3].w/1.65)), "1", 0, "L", fill, 0, "")
+		if canSeeFinance {
+			doc.CellFormat(headers[4].w, 6, repository.FormatIDNumber(r.TotalBerat, 2), "1", 0, "R", fill, 0, "")
+			doc.CellFormat(headers[5].w, 6, "Rp "+repository.FormatIDNumber(r.TotalNilai, 0), "1", 1, "R", fill, 0, "")
+		} else {
+			doc.CellFormat(headers[4].w, 6, repository.FormatIDNumber(r.TotalBerat, 2), "1", 1, "R", fill, 0, "")
+		}
 	}
 
 	if doc.GetY() > 272 {
@@ -100,9 +125,15 @@ func RenderJenisSampahPDF(rows []repository.JenisSampahRow, startDate, endDate s
 	}
 	doc.SetFont("Arial", "B", 8.5)
 	doc.SetFillColor(232, 240, 254)
-	doc.CellFormat(122, 7, "TOTAL AKUMULASI :", "1", 0, "R", true, 0, "")
-	doc.CellFormat(28, 7, repository.FormatIDNumber(sumKg, 2)+" Kg", "1", 0, "R", true, 0, "")
-	doc.CellFormat(36, 7, "Rp "+repository.FormatIDNumber(sumNilai, 0), "1", 1, "R", true, 0, "")
+	labelW := headers[0].w + headers[1].w + headers[2].w + headers[3].w
+	if canSeeFinance {
+		doc.CellFormat(labelW, 7, "TOTAL AKUMULASI :", "1", 0, "R", true, 0, "")
+		doc.CellFormat(headers[4].w, 7, repository.FormatIDNumber(sumKg, 2)+" Kg", "1", 0, "R", true, 0, "")
+		doc.CellFormat(headers[5].w, 7, "Rp "+repository.FormatIDNumber(sumNilai, 0), "1", 1, "R", true, 0, "")
+	} else {
+		doc.CellFormat(labelW, 7, "TOTAL AKUMULASI :", "1", 0, "R", true, 0, "")
+		doc.CellFormat(headers[4].w, 7, repository.FormatIDNumber(sumKg, 2)+" Kg", "1", 1, "R", true, 0, "")
+	}
 
 	var buf bytes.Buffer
 	if err := doc.Output(&buf); err != nil {
@@ -114,9 +145,15 @@ func RenderJenisSampahPDF(rows []repository.JenisSampahRow, startDate, endDate s
 	}, nil
 }
 
-// RenderTabularReportPDF renders any of the 6 async queue report types in A4 Landscape pure-Go fpdf,
-// complete with BSIP kop surat, filtered summary calculation box, row numbers, and TOTAL AKUMULASI footer.
+// RenderTabularReportPDF renders any of the 6 async queue report types in A4 Landscape pure-Go fpdf
+// with full financial columns.
 func RenderTabularReportPDF(reportType string, f repository.ReportFilter, rows []map[string]any) (*BuiltReportPDF, error) {
+	return RenderTabularReportPDFWithFinance(reportType, f, rows, true)
+}
+
+// RenderTabularReportPDFWithFinance renders any of the 6 async queue report types in A4 Landscape pure-Go fpdf,
+// optionally omitting financial columns when canSeeFinance is false (e.g. RoleUser).
+func RenderTabularReportPDFWithFinance(reportType string, f repository.ReportFilter, rows []map[string]any, canSeeFinance bool) (*BuiltReportPDF, error) {
 	type colSpec struct {
 		key      string
 		title    string
@@ -218,6 +255,24 @@ func RenderTabularReportPDF(reportType string, f repository.ReportFilter, rows [
 	if !ok {
 		return nil, fmt.Errorf("unsupported pdf report type: %s", reportType)
 	}
+	if !canSeeFinance {
+		filtered := make([]colSpec, 0, len(spec.cols))
+		var removedW float64
+		for _, c := range spec.cols {
+			if c.isMoney || c.sumKind == "rp" {
+				removedW += c.w
+				continue
+			}
+			filtered = append(filtered, c)
+		}
+		if removedW > 0 && len(filtered) > 0 {
+			extra := removedW / float64(len(filtered))
+			for i := range filtered {
+				filtered[i].w += extra
+			}
+		}
+		spec.cols = filtered
+	}
 
 	const noColW = 10.0
 	totalTableW := noColW
@@ -281,7 +336,9 @@ func RenderTabularReportPDF(reportType string, f repository.ReportFilter, rows [
 		summaryCards = []summaryItem{
 			{Label: "Total Sesi Setor", Value: repository.FormatIDNumber(float64(len(rows)), 0) + " sesi"},
 			{Label: "Total Berat Keseluruhan", Value: repository.FormatIDNumber(sumBerat, 2) + " Kg"},
-			{Label: "Total Tabungan", Value: "Rp " + repository.FormatIDNumber(sumNilai, 0)},
+		}
+		if canSeeFinance {
+			summaryCards = append(summaryCards, summaryItem{Label: "Total Tabungan", Value: "Rp " + repository.FormatIDNumber(sumNilai, 0)})
 		}
 	case "rekap_bsu_list":
 		summaryCards = []summaryItem{

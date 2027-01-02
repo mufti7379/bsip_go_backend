@@ -27,10 +27,15 @@
 
     $(document).on('hidden.bs.modal', '#modalPdfExportPreview', resetModalSize);
 
-    function showModalError(message) {
+    function escHtml(v) {
+        return $('<div>').text(v == null ? '' : String(v)).html();
+    }
+
+    function showModalError(message, detail) {
         let $body   = $('#pdfExportModalBody');
         let $footer = $('#pdfExportModalFooter');
-        $body.html('<div class="alert alert-danger mb-0"><i class="ri-error-warning-line me-1"></i> ' + message + '</div>');
+        let extra   = detail ? '<br><small class="text-muted">' + escHtml(detail) + '</small>' : '';
+        $body.html('<div class="alert alert-danger mb-0"><i class="ri-error-warning-line me-1"></i> ' + escHtml(message) + extra + '</div>');
         $footer.html('<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>');
     }
 
@@ -101,7 +106,10 @@
                     return;
                 }
                 if (json.status === 'failed') {
-                    showModalError('Gagal membuat PDF. ' + (json.error_message ? '<br><small class="text-muted">' + $('<div>').text(json.error_message).html() + '</small>' : 'Server mungkin sedang sibuk, coba lagi.'));
+                    showModalError(
+                        json.error_message ? 'Gagal membuat PDF.' : 'Gagal membuat PDF. Server mungkin sedang sibuk, coba lagi.',
+                        json.error_message || ''
+                    );
                     return;
                 }
                 if (attempt >= MAX_POLL_ATTEMPTS) {

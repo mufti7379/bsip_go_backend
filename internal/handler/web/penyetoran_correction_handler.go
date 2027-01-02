@@ -45,11 +45,35 @@ func (h *PenyetoranCorrectionHandler) DetailAjax(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"status": "error", "message": "Terjadi kesalahan internal saat memuat detail penyetoran."})
 		return
 	}
+
+	canSeeFinance := true
+	if _, sess := middleware.GetWebSession(c); sess != nil && sess.RoleID == domain.RoleUser {
+		canSeeFinance = false
+	}
+
+	induk := det.Induk
+	detail := det.Detail
+	if !canSeeFinance {
+		if induk != nil {
+			cp := *induk
+			cp.TotalTabunganAll = 0
+			induk = &cp
+		}
+		masked := make([]domain.PenimbanganDetailItem, len(detail))
+		for i, item := range detail {
+			item.HargaSaatIni = 0
+			item.SubtotalHarga = 0
+			masked[i] = item
+		}
+		detail = masked
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"status":         "success",
-		"induk":          det.Induk,
-		"bukti_foto_url": buktiURL,
-		"detail":         det.Detail,
+		"status":          "success",
+		"can_see_finance": canSeeFinance,
+		"induk":           induk,
+		"bukti_foto_url":  buktiURL,
+		"detail":          detail,
 	})
 }
 

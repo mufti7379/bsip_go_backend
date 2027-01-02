@@ -67,7 +67,16 @@ func escProm(v string) string {
 // Handler exposes a Prometheus text-format /metrics endpoint.
 // If token is non-empty, requires matching X-Metrics-Token or Authorization: Bearer <token>.
 func (m *MetricsRegistry) Handler(token string) gin.HandlerFunc {
+	return m.HandlerWithEnv(token, false)
+}
+
+// HandlerWithEnv fails closed (403) in production if METRICS_TOKEN is empty.
+func (m *MetricsRegistry) HandlerWithEnv(token string, failClosedIfEmpty bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if failClosedIfEmpty && strings.TrimSpace(token) == "" {
+			c.String(http.StatusForbidden, "forbidden\n")
+			return
+		}
 		if token != "" {
 			got := strings.TrimSpace(c.GetHeader("X-Metrics-Token"))
 			if got == "" {

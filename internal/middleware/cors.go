@@ -42,10 +42,14 @@ func PublicCORS(allowedOrigins []string) gin.HandlerFunc {
 	}
 }
 
-// MobileCORS enables browser-based Flutter Web clients (localhost/127.0.0.1 and configured
-// origins) to call mobile API endpoints (/api/banner, /api/login, /api/harga, etc.)
-// including preflight OPTIONS requests with Authorization and Content-Type headers.
+// MobileCORS enables browser-based Flutter Web clients to call mobile API endpoints.
+// Loopback origins (localhost/127.0.0.1) are enabled by default for backward compatibility;
+// use MobileCORSWithEnv to restrict loopback origins to non-production environments.
 func MobileCORS(allowedOrigins []string) gin.HandlerFunc {
+	return MobileCORSWithEnv(allowedOrigins, true)
+}
+
+func MobileCORSWithEnv(allowedOrigins []string, allowLoopback bool) gin.HandlerFunc {
 	allowed := make(map[string]struct{}, len(allowedOrigins))
 	for _, o := range allowedOrigins {
 		allowed[o] = struct{}{}
@@ -54,7 +58,7 @@ func MobileCORS(allowedOrigins []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
 		_, explicitlyAllowed := allowed[origin]
-		if origin != "" && (explicitlyAllowed || isLoopbackOrigin(origin)) {
+		if origin != "" && (explicitlyAllowed || (allowLoopback && isLoopbackOrigin(origin))) {
 			c.Header("Access-Control-Allow-Origin", origin)
 			c.Header("Vary", "Origin")
 			c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")

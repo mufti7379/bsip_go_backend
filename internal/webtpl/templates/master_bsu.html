@@ -457,13 +457,23 @@ function resetFormBsu() {
     $('#nama_rw').val('');
 }
 
+function escOpt(v) {
+    if (v === null || v === undefined) return '';
+    return String(v).replace(/[&<>"']/g, function (s) {
+        return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[s];
+    });
+}
+
 function loadKelurahan(kecamatan, kelurahanTarget, korlapTarget) {
     if (!kecamatan) return;
     $.getJSON('/manage/bsu/kelurahan', { kecamatan: kecamatan }, function (list) {
         let opts = '<option value="">-- Pilih Kelurahan --</option>';
         (list || []).forEach(function (kel) {
             const val = (typeof kel === 'object' && kel) ? (kel.nama_kelurahan || '') : kel;
-            if (val) opts += '<option value="' + val + '">' + val + '</option>';
+            if (val) {
+                const safe = escOpt(val);
+                opts += '<option value="' + safe + '">' + safe + '</option>';
+            }
         });
         $('#sel_kelurahan').html(opts).prop('disabled', false);
         if (kelurahanTarget) {
@@ -478,7 +488,7 @@ function loadKorlap(kecamatan, kelurahan, korlapTarget) {
     $.getJSON('/manage/bsu/korlap', { kecamatan: kecamatan, kelurahan: kelurahan }, function (list) {
         let opts = '<option value="">-- Pilih Koordinator --</option>';
         (list || []).forEach(function (k) {
-            opts += '<option value="' + k.id + '">' + k.nama_korlap + '</option>';
+            opts += '<option value="' + escOpt(k.id) + '">' + escOpt(k.nama_korlap) + '</option>';
         });
         $('#sel_korlap').html(opts).prop('disabled', false);
         if (korlapTarget) $('#sel_korlap').val(korlapTarget);
@@ -697,12 +707,12 @@ $(document).ready(function () {
             var res = await fetch('/dashboard/api/wilayah?' + qs.toString(), { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
             var opt = await res.json();
             if (level === 'init') {
-                $('#filter-kecamatan').html('<option value="">-- Semua Kecamatan --</option>' + (opt.kecamatan || []).map(v => '<option value="' + v + '">' + v + '</option>').join(''));
+                $('#filter-kecamatan').html('<option value="">-- Semua Kecamatan --</option>' + (opt.kecamatan || []).map(v => { var s = escOpt(v); return '<option value="' + s + '">' + s + '</option>'; }).join(''));
             }
             if (level === 'init' || level === 'kec') {
-                $('#filter-kelurahan').html('<option value="">-- Semua Kelurahan --</option>' + (opt.kelurahan || []).map(v => '<option value="' + v + '">' + v + '</option>').join(''));
+                $('#filter-kelurahan').html('<option value="">-- Semua Kelurahan --</option>' + (opt.kelurahan || []).map(v => { var s = escOpt(v); return '<option value="' + s + '">' + s + '</option>'; }).join(''));
             }
-            $('#filter-rw').html('<option value="">-- Semua RW --</option>' + (opt.rw || []).map(v => '<option value="' + v + '">' + v + '</option>').join(''));
+            $('#filter-rw').html('<option value="">-- Semua RW --</option>' + (opt.rw || []).map(v => { var s = escOpt(v); return '<option value="' + s + '">' + s + '</option>'; }).join(''));
         } catch (e) {}
     }
     loadMasterWilayah('init');

@@ -53,8 +53,8 @@ func (s *MobileAuthService) Login(ctx context.Context, emailBSU, password string
 		return nil, "Email BSU dan Password wajib diisi.", ErrMobileBadRequest
 	}
 
-	// Case-insensitive lockout key (normalized in Phase 1).
-	emailHash := md5Hex(strings.ToLower(emailBSU))
+	// Case-insensitive lockout key (SHA-256).
+	emailHash := sha256Hex(strings.ToLower(emailBSU))
 	attemptKey := "api_login_attempts_" + emailHash
 	lockKey := "api_login_locked_" + emailHash
 

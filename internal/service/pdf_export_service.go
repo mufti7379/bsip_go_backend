@@ -102,14 +102,19 @@ func (s *PDFExportService) QueueExport(ctx context.Context, reportType string, r
 		}
 	}
 
+	canSeeFinance := "1"
+	if roleID == domain.RoleUser {
+		canSeeFinance = "0"
+	}
 	canonicalFilters := map[string]string{
-		"min_date":  f.MinDate,
-		"max_date":  f.MaxDate,
-		"id_bsu":    f.IDBSU,
-		"kecamatan": f.Kecamatan,
-		"kelurahan": f.Kelurahan,
-		"rw":        f.RW,
-		"status":    f.Status,
+		"min_date":        f.MinDate,
+		"max_date":        f.MaxDate,
+		"id_bsu":          f.IDBSU,
+		"kecamatan":       f.Kecamatan,
+		"kelurahan":       f.Kelurahan,
+		"rw":              f.RW,
+		"status":          f.Status,
+		"can_see_finance": canSeeFinance,
 	}
 	filtersBytes, _ := json.Marshal(canonicalFilters)
 	filtersJSON := string(filtersBytes)
@@ -133,6 +138,13 @@ func (s *PDFExportService) GetJobForRole(ctx context.Context, jobID int64, roleI
 	}
 	if job == nil || !s.CanAccessType(job.ReportType, roleID) {
 		return nil, ErrExportNotFound
+	}
+	// Prevent RoleUser from downloading a cached/queued PDF rendered with financial columns.
+	if roleID == domain.RoleUser {
+		var meta map[string]string
+		if json.Unmarshal([]byte(job.Filters), &meta) == nil && meta["can_see_finance"] != "0" {
+			return nil, ErrExportNotFound
+		}
 	}
 	return job, nil
 }

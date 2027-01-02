@@ -3,6 +3,7 @@ package router
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"bsip-backend/internal/cache"
 	"bsip-backend/internal/config"
@@ -106,11 +107,12 @@ func New(d Dependencies) *gin.Engine {
 	}
 
 	// Static assets (/assets/* from CI4 theme & /uploads/* for local storage fallback)
+	// wrapped with noDirListingFS to prevent directory listing exposure.
 	if d.Cfg != nil && d.Cfg.PublicAssetsDir != "" {
-		r.Static("/assets", d.Cfg.PublicAssetsDir)
+		r.StaticFS("/assets", noDirListingFS(d.Cfg.PublicAssetsDir))
 	}
 	if d.Cfg != nil && d.Cfg.PublicUploadsDir != "" {
-		r.Static("/uploads", d.Cfg.PublicUploadsDir)
+		r.StaticFS("/uploads", noDirListingFS(d.Cfg.PublicUploadsDir))
 	}
 
 	// ========================================================================
@@ -119,35 +121,40 @@ func New(d Dependencies) *gin.Engine {
 	r.GET("/", func(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/login")
 	})
+	isProd := d.Cfg != nil && strings.EqualFold(d.Cfg.Env, "production")
 	metricsToken := ""
 	if d.Cfg != nil {
 		metricsToken = d.Cfg.MetricsToken
 	}
-	r.GET("/metrics", metricsReg.Handler(metricsToken))
+	r.GET("/metrics", metricsReg.HandlerWithEnv(metricsToken, isProd))
 	if d.Health != nil {
 		r.GET("/healthz", d.Health.Index)
 		r.GET("/healthz/deep", d.Health.Deep)
 	}
 
+	rlWebLogin := middleware.IPRateLimit(d.Cache, "web_login", 30, time.Minute)
+	rlWebReset := middleware.IPRateLimit(d.Cache, "web_reset", 10, time.Minute)
+	rlMobileLogin := middleware.IPRateLimit(d.Cache, "api_login", 30, time.Minute)
+
 	if d.WebAuth != nil {
 		r.GET("/login", d.WebAuth.LoginView)
-		r.POST("/login", d.WebAuth.LoginProcess)
+		r.POST("/login", rlWebLogin, d.WebAuth.LoginProcess)
 		r.GET("/logout", d.WebAuth.Logout)
 
 		r.GET("/login/otp", d.WebAuth.OTPView)
-		r.POST("/login/otp", d.WebAuth.OTPVerify)
-		r.POST("/login/otp/resend", d.WebAuth.OTPResend)
+		r.POST("/login/otp", rlWebLogin, d.WebAuth.OTPVerify)
+		r.POST("/login/otp/resend", rlWebReset, d.WebAuth.OTPResend)
 		r.GET("/login/otp/cancel", d.WebAuth.OTPCancel)
 
 		r.GET("/forgot_password", d.WebAuth.ForgotPasswordView)
-		r.POST("/forgot_password", d.WebAuth.ProcessForgotPassword)
+		r.POST("/forgot_password", rlWebReset, d.WebAuth.ProcessForgotPassword)
 		r.GET("/reset_password", d.WebAuth.ResetPasswordView)
-		r.POST("/reset_password", d.WebAuth.ProcessResetPassword)
+		r.POST("/reset_password", rlWebReset, d.WebAuth.ProcessResetPassword)
 
 		r.GET("/forgot_authenticator", d.WebAuth.ForgotAuthenticatorView)
-		r.POST("/forgot_authenticator", d.WebAuth.ProcessForgotAuthenticator)
+		r.POST("/forgot_authenticator", rlWebReset, d.WebAuth.ProcessForgotAuthenticator)
 		r.GET("/reset_authenticator", d.WebAuth.ResetAuthenticatorView)
-		r.POST("/reset_authenticator", d.WebAuth.ProcessResetAuthenticator)
+		r.POST("/reset_authenticator", rlWebReset, d.WebAuth.ProcessResetAuthenticator)
 
 		r.GET("/forbidden", d.WebAuth.Forbidden)
 		r.GET("/auth/blocked", d.WebAuth.Forbidden)
@@ -161,7 +168,7 @@ func New(d Dependencies) *gin.Engine {
 		corsOrigins = d.Cfg.CORSAllowedOrigins
 	}
 	pubCors := middleware.PublicCORS(corsOrigins)
-	mobileCors := middleware.MobileCORS(corsOrigins)
+	mobileCors := middleware.MobileCORSWithEnv(corsOrigins, !isProd)
 
 	// Handle CORS preflight across all /api/* routes (including mobile endpoints
 	// such as /api/login and /api/harga for Flutter Web dev/localhost).
@@ -221,7 +228,7 @@ func New(d Dependencies) *gin.Engine {
 		r.GET("/dashboard/peta", authAll, middleware.RequireRBAC(d.RBACRepo, "dashboard/peta"), d.WebPeta.Index)
 		r.GET("/dashboard/peta/bsu_status", authAll, middleware.RequireRBAC(d.RBACRepo, "dashboard/peta"), d.WebPeta.StatusBSUJSON)
 
-		petaMut := r.Group("/manage/peta", authAdmins, middleware.RequireRBAC(d.RBACRepo, "dashboard/peta"))
+		petaMut := r.Group("/manage/peta", authSuper, middleware.RequireRBAC(d.RBACRepo, "dashboard/peta"))
 		petaMut.POST("/save", d.WebPeta.SaveLocation)
 		petaMut.POST("/update/:id", d.WebPeta.UpdateLocation)
 		petaMut.POST("/delete/:id", d.WebPeta.DeleteLocation)
@@ -233,28 +240,28 @@ func New(d Dependencies) *gin.Engine {
 	if d.WebReports != nil {
 		r.GET("/dashboard/laporan/totalpenyetoran", authAll, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/totalpenyetoran"), d.WebReports.TotalPenyetoranView)
 		r.POST("/dashboard/laporan/totalpenyetoran", authAll, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/totalpenyetoran"), d.WebReports.TotalPenyetoranView)
-		r.GET("/dashboard/laporan/totalpenyetoran_data", authAll, d.WebReports.TotalPenyetoranData)
+		r.GET("/dashboard/laporan/totalpenyetoran_data", authAll, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/totalpenyetoran"), d.WebReports.TotalPenyetoranData)
 
 		r.GET("/dashboard/laporan/jenis_sampah", authAll, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/jenis_sampah"), d.WebReports.JenisSampahView)
 		r.GET("/dashboard/laporan/export_pdf_rekap_sampah", authAll, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/jenis_sampah"), d.WebReports.ExportPDFRekapSampah)
 
 		r.GET("/dashboard/laporan/rekap_lapak", authAdmins, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/rekap_lapak"), d.WebReports.RekapLapakView)
-		r.GET("/dashboard/laporan/rekap_lapak_data", authAdmins, d.WebReports.RekapLapakData)
+		r.GET("/dashboard/laporan/rekap_lapak_data", authAdmins, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/rekap_lapak"), d.WebReports.RekapLapakData)
 
 		r.GET("/dashboard/laporan/rekap_bsu", authRekap, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/rekap_bsu"), d.WebReports.RekapBSUView)
-		r.GET("/dashboard/laporan/rekap_bsu_data", authRekap, d.WebReports.RekapBSUData)
+		r.GET("/dashboard/laporan/rekap_bsu_data", authRekap, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/rekap_bsu"), d.WebReports.RekapBSUData)
 
 		r.GET("/dashboard/laporan/rekap_bsu_bulanan", authRekap, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/rekap_bsu_bulanan"), d.WebReports.RekapBSUBulananView)
-		r.GET("/dashboard/laporan/rekap_bsu_bulanan_data", authRekap, d.WebReports.RekapBSUBulananData)
+		r.GET("/dashboard/laporan/rekap_bsu_bulanan_data", authRekap, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/rekap_bsu_bulanan"), d.WebReports.RekapBSUBulananData)
 
 		r.GET("/dashboard/laporan/rekap_item_sampah_bsu", authRekap, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/rekap_item_sampah_bsu"), d.WebReports.RekapItemSampahView)
-		r.GET("/dashboard/laporan/rekap_item_sampah_bsu_data", authRekap, d.WebReports.RekapItemSampahData)
+		r.GET("/dashboard/laporan/rekap_item_sampah_bsu_data", authRekap, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/rekap_item_sampah_bsu"), d.WebReports.RekapItemSampahData)
 
 		r.GET("/dashboard/laporan/rekap_rw", authRekap, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/rekap_rw"), d.WebReports.RekapRWView)
-		r.GET("/dashboard/laporan/rekap_rw_data", authRekap, d.WebReports.RekapRWData)
+		r.GET("/dashboard/laporan/rekap_rw_data", authRekap, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/rekap_rw"), d.WebReports.RekapRWData)
 
 		r.GET("/dashboard/laporan/rekap_kecamatan", authRekap, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/rekap_kecamatan"), d.WebReports.RekapKecamatanView)
-		r.GET("/dashboard/laporan/rekap_kecamatan_data", authRekap, d.WebReports.RekapKecamatanData)
+		r.GET("/dashboard/laporan/rekap_kecamatan_data", authRekap, middleware.RequireRBAC(d.RBACRepo, "dashboard/laporan/rekap_kecamatan"), d.WebReports.RekapKecamatanData)
 	}
 
 	if d.WebPenyetoranCorrection != nil {
@@ -382,7 +389,7 @@ func New(d Dependencies) *gin.Engine {
 	// 7. MOBILE API ROUTES (JWT HS256)
 	// ========================================================================
 	if d.MobileAuth != nil {
-		r.POST("/api/login", mobileCors, d.MobileAuth.Login)
+		r.POST("/api/login", mobileCors, rlMobileLogin, d.MobileAuth.Login)
 	}
 
 	if d.BSUAuthRepo != nil {

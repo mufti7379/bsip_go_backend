@@ -106,6 +106,8 @@ func (h *ReportHandler) JenisSampahView(c *gin.Context) {
 
 // ExportPDFRekapSampah renders synchronous portrait PDF for GET /dashboard/laporan/export_pdf_rekap_sampah.
 func (h *ReportHandler) ExportPDFRekapSampah(c *gin.Context) {
+	_, sess := middleware.GetWebSession(c)
+	canSeeFinance := sess == nil || sess.RoleID != domain.RoleUser
 	sd := parseDateParam(c.Query("start_date"))
 	ed := parseDateParam(c.Query("end_date"))
 	rows, err := h.repo.ListJenisSampahRekap(c.Request.Context(), sd, ed)
@@ -113,7 +115,7 @@ func (h *ReportHandler) ExportPDFRekapSampah(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal memuat data PDF."})
 		return
 	}
-	built, err := pdf.RenderJenisSampahPDF(rows, sd, ed)
+	built, err := pdf.RenderJenisSampahPDFWithFinance(rows, sd, ed, canSeeFinance)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal merender PDF."})
 		return
